@@ -1,0 +1,511 @@
+const V=MorphVariants(), states=new Map(),dispose=[]
+let panel,ui,container,modeSwitch=false,paintActive=false,css,latest=0,uiState
+const note=msg=>{if(msg)Blockbench.showQuickMessage('差分 · '+msg,2800)}
+function event(bus,name,cb){bus.on(name,cb);dispose.push(()=>bus.removeListener(name,cb))}
+function state(){
+ if(!Project)return
+ if(!states.has(Project))states.set(Project,{v:V.fresh(),temp:new Map(),last:new Map(),edits:new WeakMap(),unlock:'',readonly:false})
+ return states.get(Project)
+}
+function tree(t,force=false){
+ const prev=t.tree
+ if(!force&&prev&&prev.ng===Group.all.length&&prev.nc===Cube.all.length)return prev
+ const all=[],groups=[],byId=new Map()
+ function walk(items,parent){
+  for(const e of items){
+   const group=e instanceof Group
+   if(!group&&!(e instanceof Cube))continue
+   const id=e.uuid,r={id,e,group,parent,chain:group?[...(parent?.chain||[]),id]:parent?.chain||[],n:0,direct:0}
+   all.push(r);byId.set(id,r)
+   if(group){
+    r.name=e.name;r.path=parent?parent.path+' / '+e.name:e.name
+    r.search=r.path.toLowerCase();groups.push(r);walk(e.children,r)
+    if(parent)parent.n+=r.n
+   }else if(parent){parent.n++;parent.direct++}
+  }
+ }
+ walk(Outliner.root,null)
+ return t.tree={all,groups,byId,ng:Group.all.length,nc:Cube.all.length}
+}
+function selection(){
+ const ts=tree(state())
+ const direct=Group.multi_selected.filter(g=>g.directly_selected)
+ const primary=direct.length?direct:Group.multi_selected
+ const groups=primary.length?primary:Cube.selected.map(e=>e.parent)
+ const distinct=[...new Set(groups)].filter(g=>g instanceof Group)
+ const selected=new Set(distinct.map(g=>g.uuid))
+ return distinct.map(g=>ts.byId.get(g.uuid)).filter(r=>r&&!r.wrap&&!r.chain.slice(0,-1).some(id=>selected.has(id)))
+}
+function discover(t,force=false){
+ const ts=tree(t,force)
+ if(t.indexed!==ts){
+  if(!t.v.options.length&&['Ofi_UpBody','Sau_UpBody','Def_UpBody','Nof_Tail','GlassCycle','CustomMouth'].every(n=>ts.groups.some(g=>g.name===n)))t.v=V.mio(ts.all)
+  V.scan(t.v,ts.groups)
+  ts.wrapped=ts.groups.filter(r=>r.wrap)
+  ts.sets=new Map()
+  for(const r of ts.wrapped){
+   if(!ts.sets.has(r.parent.id))ts.sets.set(r.parent.id,[])
+   ts.sets.get(r.parent.id).push(r)
+  }
+  for(const [id,pick] of t.temp)if(!ts.sets.has(id)||pick&&!ts.sets.get(id).some(r=>r.id===pick))t.temp.delete(id)
+  t.indexed=ts
+ }
+ return ts
+}
+// BB can restore the rig several frames after a click. Keep the selected
+// expression on the render matrix, independent of any bind pose reset.
+function clearMouth(t){
+ for(const [obj,h] of t?.mouthHooks||[]){
+  if(obj.updateMatrix!==h.update)continue
+  if(h.own)obj.updateMatrix=h.original
+  else delete obj.updateMatrix
+  obj.updateMatrix()
+  obj.updateMatrixWorld(true)
+ }
+ if(t)t.mouthHooks=null
+}
+function updateMouthPose(t,ts,sol){
+ const poses=new Map()
+ for(const [id,dz] of sol.mouths){
+  const g=ts.byId.get(id)?.e
+  if(dz&&g?.mesh)poses.set(g.mesh,dz)
+ }
+ if(t.mouthHooks?.size===poses.size&&[...poses].every(([obj,dz])=>t.mouthHooks.get(obj)?.dz===dz&&obj.updateMatrix===t.mouthHooks.get(obj).update))return
+ clearMouth(t)
+ t.mouthHooks=new Map()
+ for(const [obj,dz] of poses){
+  const original=obj.updateMatrix,own=Object.hasOwn(obj,'updateMatrix')
+  const update=function(){
+   original.call(this)
+   this.matrix.elements[14]+=dz
+  }
+  t.mouthHooks.set(obj,{original,own,update,dz})
+  obj.updateMatrix=update
+  obj.updateMatrix()
+  obj.updateMatrixWorld(true)
+ }
+}
+function restore(t,all=false){
+ for(const [e,val] of t.last){
+  e.locked=val[1];if(all)e.visibility=val[0]
+  if('lock_visibility_snapshot' in e)e.lock_visibility_snapshot=undefined
+ }
+ t.last.clear()
+}
+// Cache the nearest bound group once per structure. Old single-cube bindings are read for compatibility.
+function indexScope(t,ts,sol){
+ const buckets=new Map(),byId=new Map(),coverage=new Set()
+ for(const [id,owners] of sol.owners)buckets.set(id,{id,uses:owners,shared:owners.length>1,rows:[]})
+ const off=new Set(t.v.off)
+ for(const r of ts.all){
+  let m=buckets.get(r.id)||byId.get(r.parent?.id)
+  if(r.wrap&&m&&m.id!==r.id){
+   m={id:r.id,source:m.source||m.id,uses:m.uses,shared:m.shared,rows:[]}
+   buckets.set(r.id,m)
+  }
+  if(!m)continue
+  m.rows.push(r);byId.set(r.id,m);coverage.add(r.id)
+ }
+ t.groups=new Set([...buckets.keys()].filter(k=>ts.byId.get(k)?.group))
+ t.orphans=[...buckets.keys()].filter(k=>!ts.byId.has(k)).length
+ t.legacy=[...buckets.keys()].filter(k=>ts.byId.get(k)?.group===false).length
+ return t.scope={ts,buckets,mask:byId,covered:coverage,off}
+}
+function apply(t,rebuild=false){
+ if(modeSwitch||!t||t.readonly)return
+ modeSwitch=true
+ try{
+  const ts=discover(t),sol=V.solve(t.v)
+  const sc=rebuild||t.scope?.ts!==ts?indexScope(t,ts,sol):t.scope
+  const {mask,buckets,covered,off}=sc,keep=new Set(),dirty=new Set()
+  const normalKeep=t.temp.size||t.spread?new Set():keep
+  for(const m of buckets.values()){
+   m.uses=sol.owners.get(m.source||m.id)
+   const r=ts.byId.get(m.id)
+   m.normal=m.uses.some(o=>sol.on.has(o.id))
+   m.active=m.normal
+   if(!r)continue
+   if(t.spread){
+    if(m.normal)for(const id of r.chain)normalKeep.add(id)
+    m.active=true
+   }else if(t.temp.size){
+    if(m.normal)for(const id of r.chain)normalKeep.add(id)
+    for(const id of r.chain){
+     const ancestor=ts.byId.get(id)
+     if(!ancestor?.wrap||!t.temp.has(ancestor.parent.id))continue
+     if(t.temp.get(ancestor.parent.id)!==id){m.active=false;break}
+     if(m.id===id)m.active=true
+    }
+    if(sol.mouths.has(m.id))sol.mouths.set(m.id,m.active?-1:0)
+   }
+   if(m.active)for(const id of r.chain)keep.add(id)
+  }
+  if(t.spread)for(const id of sol.mouths.keys())sol.mouths.set(id,0)
+  if(!t.spread)dropSpread(t)
+  updateMouthPose(t,ts,sol)
+  placeSpread(t,ts,sc,sol)
+  const shownIn=(id,normal=false)=>{
+   const m=mask.get(id)
+   if(m&&sol.mouths.has(m.id))return !off.has(id)&&(t.v.base[id]?.[0]??ts.byId.get(id)?.e.visibility!==false)
+   return !!(normal?normalKeep.has(id)||m?.normal:keep.has(id)||m?.active)&&!off.has(id)
+  }
+  const visible=id=>shownIn(id)
+  t.snap={sol,mask,covered,visible,normal:id=>shownIn(id,true)}
+  const unlocked=new Set([t.unlock])
+  if(t.unlock){
+   const name=ts.byId.get(t.unlock)?.name||''
+   const mirror=name.replace(/Left|Right/g,k=>k==='Left'?'Right':'Left')
+   if(mirror!==name){
+    const mates=ts.groups.filter(r=>r.name===mirror&&mask.get(r.id)?.shared&&visible(r.id))
+    if(mates.length===1)unlocked.add(mates[0].id)
+   }
+  }
+  const changed=[]
+  function sync(e,shown,locked,force){
+   const was=e.visibility!==false,flip=!!e.locked!==locked
+   if(!!shown===was&&!flip&&!force)return
+   if(was!==!!shown)e.visibility=!!shown
+   if(flip)e.locked=locked
+   if('lock_visibility_snapshot' in e)e.lock_visibility_snapshot=locked?!!shown:undefined
+   if(e instanceof Cube&&e.mesh){
+    e.preview_controller.updateVisibility(e)
+    if(shown&&!e.mesh.grid_box&&e.preview_controller.updatePixelGrid&&
+      (Modes.paint&&settings.painting_grid?.value||Modes.edit&&settings.pixel_grid?.value))e.preview_controller.updatePixelGrid(e)
+   }
+   changed.push(e)
+  }
+  if(!sc.ready){
+   t.write=new Set()
+   for(const [e,base] of t.last){
+    if(ts.byId.get(e.uuid)?.e!==e){t.last.delete(e);continue}
+    if(!covered.has(e.uuid)){sync(e,base[0],base[1],false);t.last.delete(e)}
+   }
+   for(const id of Object.keys(t.v.base))if(!covered.has(id)&&ts.byId.has(id))delete t.v.base[id]
+  }
+  for(const m of buckets.values()){
+   const editable=t.unlock?unlocked.has(m.id):!m.shared
+   if(!sc.ready||editable!==m.editable||m.active!==m.was)dirty.add(m)
+   m.editable=editable;m.was=m.active
+  }
+  if(sc.ready){
+   for(const set of [keep,sc.keep])for(const id of set)if(keep.has(id)!==sc.keep.has(id)&&mask.has(id))dirty.add(mask.get(id))
+  }
+  for(const m of dirty)for(const r of m.rows){
+   const {id,e,group}=r
+   const base=t.v.base[id]??t.last.get(e)??[e.visibility!==false,!!e.locked]
+   if(!sc.ready){t.v.base[id]=base;t.last.set(e,base)}
+   const shown=!!visible(id),locked=!!(base[1]||!shown||sol.mouths.has(m.id)&&!m.active||(!group&&!m.editable))
+   sync(e,shown,locked,!sc.ready&&e.mesh&&e.mesh.visible!==shown)
+   if(!group){if(!locked)t.write.add(id);else t.write.delete(id)}
+  }
+  sc.keep=keep;sc.ready=true
+  outline?.sync(t,rebuild)
+  if(t.v.options.length&&prune(t)&&typeof updateSelection==='function')updateSelection()
+  if(Outliner.syncNodeDomState){for(const e of changed)if(document.getElementById(e.uuid))Outliner.syncNodeDomState(e)}
+  else if(changed.length)Canvas.updateVisibility()
+ }finally{modeSwitch=false}
+}
+function prune(t){
+ let changed=false
+ for(const e of [...Cube.selected])if(!allowed(t,e)){e.unselect();changed=true}
+ for(const g of [...(Group.multi_selected||[])]){
+  const r=t.tree?.byId.get(g.uuid)
+  if((r?.wrap&&!outline?.expanded())||g.locked||!g.visibility||r&&t.snap?.covered.has(r.id)&&!t.snap.visible(r.id)){
+   if(typeof g.unselect==='function')g.unselect();changed=true
+  }
+ }
+ return changed
+}
+function allowed(t,e){
+ if(!e||e.locked||e.visibility===false)return false
+ for(let g=e.parent;g instanceof Group;g=g.parent)if(g.locked||g.visibility===false)return false
+ return t.snap?.covered.has(e.uuid)?t.write.has(e.uuid):!t.unlock
+}
+function change(v,msg,nav=false,create=null,existing=[]){
+ const t=state()
+ if(t?.spread)throw Error('请先收回差分')
+ if(!t||paintActive)throw Error('请结束笔画后再切换')
+ V.solve(v)
+ const old=t.v,oldTemp=new Map(t.temp)
+ const edit=!nav,aspects=create?{outliner:true,elements:[],groups:existing.slice(),textures:[],bitmap:true,selection:true}:{}
+ if(edit&&Undo.current_save)throw Error('请先完成当前编辑')
+ if(edit){v.base={...v.base};Undo.initEdit(aspects)}
+ try{
+  if(create){
+   modeSwitch=true
+   try{create(aspects);t.tree=null;V.solve(v)}finally{modeSwitch=false}
+  }
+  t.unlock='';t.v=v
+  if(edit)t.indexed=null
+  apply(t,edit)
+  if(edit){
+   modeSwitch=true
+   try{Undo.finishEdit('Morph · '+msg)}finally{modeSwitch=false}
+   const entry=Undo.history[Undo.index-1]
+   t.edits.set(entry,{before:V.copy(old),after:V.copy(v),beforeTemp:oldTemp,afterTemp:new Map(t.temp)})
+  }
+ }catch(err){
+  if(edit&&Undo.current_save)Undo.cancelEdit(!!create)
+  t.v=old;t.temp=oldTemp;t.tree=null;apply(t,true);throw err
+ }
+ Project.saved=false;render();note(msg)
+}
+function render(){
+ if(!container)return
+ const t=state()
+ panel.hidden=!Project
+ const current=t?.v.options.find(o=>o.slot&&o.on&&V.page(o)==='outfit')||t?.v.options.find(o=>o.on)
+ const paused=!!t?.temp.size
+ panel.classList.toggle('mv-suspended',paused)
+ if(paused){container.hidden=true;panel.setAttribute('aria-expanded','false')}
+ panel.textContent=t?.spread?'差分 · 已展开 ▴':paused?'差分已暂停 ↶':t?.unlock?'结束共用编辑 ▴':'差分'+(current?' · '+current.name:'')+' ▴'
+ panel.title=t?.spread?'差分过滤器 · Esc 收回':paused?'恢复差分 · Esc':t?.unlock?'点击结束编辑':'差分过滤器 · 右键从选组新建'
+ if(!Project)container.hidden=true
+ if(ui&&uiState===t&&paused)return
+ if(ui&&uiState===t&&!t.readonly){ui.render();return}
+ ui?.destroy();ui=null;container.replaceChildren();uiState=t
+ if(!t||t.readonly){container.textContent=t?'此配置版本无法编辑，保留原数据':'打开模型后可创建差分';return}
+ ui=mountVariants(container,V,{
+  get:()=>t.v,set:change,note,selection,
+  rows:()=>tree(t).groups,
+  create:(groups,name)=>createVariant(t,groups,name),
+  duplicate:(o,name,branch)=>copyVariant(t,o,name,branch),
+  explode:()=>toggleSpread(t),exploded:()=>!!t.spread,
+  rename:(o,name)=>renameVariant(t,o,name),
+  remove:o=>renameVariant(t,o,null),
+  shared:()=>t.unlock,
+  unlock:id=>{if(paintActive)return;t.unlock=id;apply(t);render()}
+ })
+}
+function save({model}){
+ const t=state();if(!t)return
+ if(!t.readonly&&!modeSwitch&&(!t.tree||t.tree.ng!==Group.all.length||t.tree.nc!==Cube.all.length||t.tree.groups.some(r=>r.name!==r.e.name||r.parent?.e!==(r.e.parent instanceof Group?r.e.parent:undefined)))){t.tree=null;apply(t,true);render()}
+ if(t.readonly){model.morph_variants=t.raw;return}
+ if(!t.v.options.length){delete model.morph_variants;return}
+ model.morph_variants=V.copy(t.v)
+ function clean(g){
+  const b=t.v.base[g.uuid]
+  if(!b)return
+  g.locked=b[1];if(!b[1])delete g.locked
+  if((t.temp.size||t.spread)&&t.snap.covered.has(g.uuid)&&t.snap.normal(g.uuid)!==t.snap.visible(g.uuid)){
+   if(t.snap.normal(g.uuid)&&!t.tree.byId.get(g.uuid)?.group)delete g.visibility
+   else g.visibility=t.snap.normal(g.uuid)
+  }
+ }
+ for(const e of [...model.elements||[],...model.groups||[]])clean(e)
+}
+function loaded({model}){
+ if(!Project)return
+ const t=state();dropSpread(t);t.spread=false;t.tree=null;t.temp.clear()
+ try{t.v=model.morph_variants?V.assertDoc(V.copy(model.morph_variants)):V.fresh();t.readonly=false;apply(t,true)}
+ catch(err){t.raw=model.morph_variants;t.readonly=true;outline?.sync(null);note(err.message)}
+ render()
+}
+function patch(obj,key,fn){
+ const prev=obj[key]
+ if(typeof prev!=='function')return
+ function wrapped(...args){return fn.call(this,prev,args)}
+ obj[key]=wrapped
+ dispose.push(()=>{if(obj[key]===wrapped)obj[key]=prev})
+}
+const active=()=>{const t=Project&&states.get(Project);return t?.v.options.length&&!t.readonly?t:null}
+function protect(){
+ // Undo belongs to a project and is absent on the welcome screen.
+ if(typeof BarItems!=='undefined'&&BarItems.undo)patch(BarItems.undo,'onClick',function(prev,args){
+  if(cancelSpreadUndo())return
+  return prev.apply(this,args)
+ })
+ // Native Shift on a cube in the outliner goes through the element range
+ // selector. Send only direct variant children to the same group action as 3D.
+ patch(Cube.prototype,'select',function(prev,args){
+  const [e,fromTree]=args,t=active()
+  if(t&&fromTree===true&&!modeSwitch&&(e?.shiftKey||typeof Pressing!=='undefined'&&Pressing.overrides?.shift)&&this.parent instanceof Group){
+   const g=this.parent,r=t.tree?.byId.get(g.uuid)
+   if(r?.p&&t.snap.mask.has(r.id)&&allowed(t,this))return g.select(e,false)
+  }
+  return prev.apply(this,args)
+ })
+ patch(Group.prototype,'select',function(prev,args){
+  const t=active(),event=args[0]
+  if(!t||modeSwitch||!(event?.shiftKey||typeof Pressing!=='undefined'&&Pressing.overrides?.shift))return prev.apply(this,args)
+  const r=t.tree?.byId.get(this.uuid)
+  if(!r?.p||!t.snap.mask.has(r.id)||this.locked||this.visibility===false)return prev.apply(this,args)
+  const tail=this.name.slice(r.p.length+1)
+  let target=this
+  for(let parent=this.parent;parent instanceof Group;parent=parent.parent){
+   if(parent.name===tail){target=parent;break}
+  }
+  // A Shift range would reselect siblings between the old group and the target.
+  const modifiers={ctrlOrCmd:true,shiftKey:false,which:event?.which}
+  for(const g of [...Group.multi_selected])if(g===this&&target!==this)g.unselect(false)
+  if(!Group.multi_selected.includes(target)||!target.directly_selected)prev.call(target,modifiers,false)
+  else updateSelection()
+  return target
+ })
+ guardTemplates()
+ patch(Painter,'startPaintToolCanvas',function(prev,args){
+  const [hit]=args,t=active(),src=hit?.element
+  if(t&&hit?.intersects&&src instanceof Cube&&!src.faces[hit.face]?.getTexture()&&requestTexture(t,src,null))return
+  return prev.apply(this,args)
+ })
+ if(typeof BarItems!=='undefined'&&BarItems.select_all)patch(BarItems.select_all,'click',function(prev,args){
+  const result=prev.apply(this,args),t=active()
+  if(t&&!modeSwitch&&prune(t))updateSelection()
+  return result
+ })
+ patch(Painter,'getMirrorElement',function(prev,args){
+  const t=active(),[src,axes]=args
+  if(!t||!(src instanceof Cube))return prev.apply(this,args)
+  if(!allowed(t,src))return false
+  const centers=this.mirrorCenters?.(axes)||Array(3).fill(Format.centered_grid?0:8)
+  const near=(x,y)=>Math.abs(x-y)<0.01,xyz=[0,1,2]
+  if(xyz.every(i=>axes[i]?near(src.from[i]+src.to[i],centers[i]*2):!src.rotation[i]))return src
+  let matches=Cube.all.filter(e=>allowed(t,e)&&near(src.inflate,e.inflate)&&xyz.every(i=>axes[i]?
+   near(src.to[i]+e.from[i],centers[i]*2)&&near(src.size(i),e.size(i))&&near(src.rotation[i],e.rotation[i]):
+   near(src.from[i],e.from[i])&&near(src.to[i],e.to[i])))
+  const owners=e=>{
+   const m=t.snap.mask.get(e.uuid)
+   if(!m)return ''
+   return m.uses.filter(o=>m.active&&!m.normal||t.snap.sol.on.has(o.id)).map(o=>o.id).sort().join('|')
+  }
+  const scope=owners(src)
+  matches=matches.filter(e=>owners(e)===scope)
+  if(matches.length>1){
+   const opposite=x=>x.replace(/left|right/ig,z=>z.toLowerCase()==='left'?'right':'left').toLowerCase()
+   const same=matches.filter(e=>opposite(src.parent.name||'')===(e.parent.name||'').toLowerCase())
+   if(same.length===1)return same[0]
+  }
+  if(matches.length!==1){warn('未找到唯一的同款镜像面，只画源侧');return false}
+  return matches[0]
+ })
+ patch(Painter,'getMirrorPaintTargets',function(prev,args){
+  const t=active(),src=this.current?.element
+  if(!t)return prev.apply(this,args)
+  if(src&&!allowed(t,src))return []
+  return prev.apply(this,args).filter(hit=>!hit.element||allowed(t,hit.element)&&(!hit.element.faces?.[hit.face]?.getTexture||hit.element.faces[hit.face].getTexture()===args[0]))
+ })
+ patch(Painter,'startPaintTool',function(prev,args){
+  const t=active(),src=args[5]?.element
+  if(t&&src&&!allowed(t,src)){this.paint_stroke_canceled=true;warn('请先解锁共用件或切换到对应款式');return}
+  if(t&&requestTexture(t,src,args[0])){this.paint_stroke_canceled=true;return}
+  if(t){paintActive=true;startGuard(t,args[0])}
+  try{return prev.apply(this,args)}catch(err){paintActive=false;guard=null;throw err}
+ })
+ patch(Painter,'movePaintTool',function(prev,args){
+  const t=active(),src=args[6]?.element
+  if(t&&src&&!allowed(t,src))return
+  return prev.apply(this,args)
+ })
+ patch(Painter,'useBrushlike',function(prev,args){
+  const t=active(),src=this.current?.element
+  if(t&&src&&!allowed(t,src))return
+  return prev.apply(this,args)
+ })
+ patch(Painter,'stopPaintTool',function(prev,args){
+  try{endGuard();return prev.apply(this,args)}finally{paintActive=false;guard=null}
+ })
+}
+let guard=null
+function warn(m){if(Date.now()-latest>1700){note(m);latest=Date.now()}}
+function startGuard(t,tex){
+ guard=null
+ if(!tex?.canvas||tex.layers_enabled)return
+ const {width:w,height:h}=tex.canvas
+ if(!w||!h||w*h>16777216)return
+ const ctx=tex.canvas.getContext('2d'),sx=w/tex.getUVWidth(),sy=tex.display_height/tex.getUVHeight(),mask=new Uint8Array(w*h)
+ for(const e of Cube.all){
+  if(!t.snap.covered.has(e.uuid)||allowed(t,e))continue
+  for(const f of Object.values(e.faces)){
+   if(f.getTexture()!==tex)continue
+   const [a,b,c,d]=f.uv
+   if(a===c||b===d)continue
+   const x=Math.max(0,Math.floor(Math.min(a,c)*sx)),x2=Math.min(w,Math.ceil(Math.max(a,c)*sx))
+   if(x>=x2)continue
+   for(let frame=0;frame<(tex.frameCount||1);frame++){
+    const dy=frame*tex.display_height,top=Math.max(0,dy+Math.floor(Math.min(b,d)*sy)),bottom=Math.min(h,dy+Math.ceil(Math.max(b,d)*sy))
+    for(let y=top;y<bottom;y++)mask.fill(1,y*w+x,y*w+x2)
+   }
+  }
+ }
+ guard={ctx,tex,mask,w,h,old:ctx.getImageData(0,0,w,h)}
+}
+function endGuard(){
+ if(!guard)return
+ const {ctx,tex,mask,w,h,old}=guard
+ if(tex.canvas.width!==w||tex.canvas.height!==h)return
+ const now=ctx.getImageData(0,0,w,h),a=new Uint32Array(now.data.buffer),b=new Uint32Array(old.data.buffer)
+ let n=0
+ for(let i=0;i<mask.length;i++)if(mask[i]&&a[i]!==b[i]){a[i]=b[i];n++}
+ if(n){ctx.putImageData(now,0,0);tex.updateChangesAfterEdit?.();warn('保护了 '+n+' 个其他款式或共用件使用的像素')}
+}
+function boot(){
+ css=Blockbench.addCSS(MV_CSS)
+ panel=document.createElement('button');panel.type='button';panel.id='mv-trigger'
+ const bar=document.querySelector('#status_bar')
+ if(bar)bar.insertBefore(panel,bar.querySelector('.f_right')||bar.lastElementChild)
+ else{document.body.append(panel);panel.classList.add('mv-fallback')}
+ container=document.createElement('div');container.id='mv-bb';document.body.append(container);container.hidden=true
+ function position(){
+  const rect=panel.getBoundingClientRect()
+  container.style.right=Math.max(6,Math.min(innerWidth-Math.min(324,innerWidth*.96)-6,innerWidth-rect.right))+'px'
+  container.style.bottom=Math.max(8,innerHeight-rect.top+5)+'px'
+ }
+ function open(flag){if(flag){ui?.reset();position()}container.hidden=!flag;panel.setAttribute('aria-expanded',String(flag))}
+ panel.onclick=()=>{const t=state();if(t?.temp.size){resumeFilter(t);return}if(t?.unlock){t.unlock='';apply(t);render()}else open(container.hidden)}
+ panel.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();if(state()?.temp.size||state()?.spread)return;try{ui?.edit()}catch(err){note(err.message)}}
+ const outside=e=>{if(!container.hidden&&!container.contains(e.target)&&!panel.contains(e.target)&&!document.querySelector('dialog.mv[open]'))open(false)}
+ const esc=e=>{
+  if(active()?.spread&&!e.target?.closest?.('input,textarea,[contenteditable=true]')&&!document.querySelector('dialog[open]')&&!Blockbench.hasFlag('renaming')){
+   if(e.key==='Escape'||(e.ctrlKey||e.metaKey)&&!e.shiftKey&&e.code==='KeyZ'&&cancelSpreadUndo()){
+    e.stopImmediatePropagation();e.preventDefault()
+    if(e.key==='Escape')toggleSpread(active())
+    return
+   }
+  }
+  if(e.key==='Escape'&&active()?.temp.size&&!e.target?.closest?.('input,textarea,[contenteditable=true]')&&!document.querySelector('dialog[open]')&&!Blockbench.hasFlag('renaming')){
+   e.stopPropagation();e.preventDefault();resumeFilter(active());return
+  }
+  if(e.key==='Escape'&&!container.hidden&&!document.querySelector('dialog.mv[open]')){open(false);e.stopPropagation()}}
+ document.addEventListener('pointerdown',outside,true);document.addEventListener('keydown',esc,true);window.addEventListener('resize',position)
+ dispose.push(()=>{document.removeEventListener('pointerdown',outside,true);document.removeEventListener('keydown',esc,true);window.removeEventListener('resize',position)})
+ event(Codecs.project,'compile',save);event(Codecs.project,'parsed',loaded)
+ event(Blockbench,'select_project',()=>{const p=Project;queueMicrotask(()=>{if(Project===p&&container){const t=state();if(t&&!t.readonly){t.tree=null;apply(t,true)}else outline?.sync(null);render()}})})
+ event(Blockbench,'close_project',e=>{if(e?.project){dropSpread(states.get(e.project));clearMouth(states.get(e.project));states.delete(e.project)}})
+ event(Blockbench,'update_selection',()=>{const t=active();if(t&&!modeSwitch){modeSwitch=true;try{prune(t)}finally{modeSwitch=false}}})
+ function changed(name,ev){
+  if(!Project||modeSwitch)return
+  const t=states.get(Project)
+  if(!t||t.readonly)return
+  const item=ev?.entry&&t.edits.get(ev.entry)
+  if(item){
+   t.unlock='';t.v=V.copy(item[name==='undo'?'before':'after']);t.temp=new Map(item[name==='undo'?'beforeTemp':'afterTemp']);t.tree=null
+   apply(t,true);render();return
+  }
+  const a=ev?.aspects||ev?.entry?.post?.aspects
+  const structure=!t.tree||a?.outliner||a?.groups?.length||a?.group||!a||t.tree.ng!==Group.all.length||t.tree.nc!==Cube.all.length
+  if(structure||a?.elements?.some?.(e=>t.tree.byId.get(e.uuid)?.parent?.e!==(e.parent instanceof Group?e.parent:undefined))){
+   t.tree=null
+   if(!paintActive){apply(t,true);render()}
+  }else if(t.v.options.length&&a?.elements?.length&&!paintActive){
+   if(a.elements.some(e=>t.snap.covered.has(e.uuid)&&(e.visibility!==!!t.snap.visible(e.uuid)||e.locked===t.write.has(e.uuid))))apply(t,true)
+  }
+
+ }
+ for(const name of ['finished_edit','undo','redo'])event(Blockbench,name,e=>changed(name,e))
+ outline=installVariantTree();protect();if(Project)apply(state(),true);render()
+}
+function unload(){
+ const suspended=Project&&(states.get(Project)?.temp.size||states.get(Project)?.spread)
+ for(const t of states.values())if((t.temp.size||t.spread)&&t.snap){
+  dropSpread(t);t.spread=false
+  for(const e of t.last.keys())if(t.snap.covered.has(e.uuid))e.visibility=t.snap.normal(e.uuid)
+  t.temp.clear()
+ }
+ if(suspended)apply(states.get(Project),true)
+ for(const t of states.values())clearMouth(t)
+ materialDialog?.remove();materialDialog=null
+ for(const fn of dispose.splice(0).reverse())try{fn()}catch{}
+ for(const t of states.values())restore(t,false)
+ states.clear();ui?.destroy();container?.remove();container=null;panel?.remove();css?.delete()
+}
+Plugin.register('morph_variants',{title:'Morph 差分过滤器',author:'Morph',description:'同骨架换装、共用部件与绘制镜像隔离',icon:'layers',version:'0.3.4',variant:'both',min_version:'5.0.0',onload:boot,onunload:unload})

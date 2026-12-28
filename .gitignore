@@ -1,0 +1,4 @@
+*.bbmodel
+*.png
+*.html
+node_modules/

@@ -1,0 +1,36 @@
+#mv-bb{overscroll-behavior:contain}
+#mv-bb .mv button{min-width:0}
+#mv-bb .mv .mv-strip{max-width:min(334px,90vw)}
+#mv-bb .mv .mv-strip button{min-width:27px}
+#mv-bb .mv .mv-strip .mv-icon{min-width:25px}
+#mv-bb .mv .mv-section{appearance:auto}
+.mv.mv-dialog input[type=text]{padding:4px 7px}
+.mv.mv-dialog .mv-primary{padding:4px 10px}
+.mv.mv-dialog .mv-row>strong{font-size:14px}
+#mv-bb .mv .mv-strip .mv-counter button{min-width:23px}
+#mv-bb .mv .mv-strip .mv-counter{flex-shrink:0}
+#mv-bb .mv .mv-choices{padding:1px}
+#mv-bb .mv .mv-strip .mv-icon{box-shadow:none}
+#mv-bb .mv .mv-strip button:not([aria-pressed=true]){box-shadow:none}
+#mv-bb{max-width:min(389px,96vw)}
+#mv-bb .mv .mv-strip{max-width:min(371px,90vw)}
+#mv-bb .mv .mv-strip.mv-special .mv-counter button{min-width:18px}
+#mv-bb .mv .mv-strip.mv-special .mv-counter button[data-mv-pick]{min-width:22px}
+#mv-bb .mv .mv-strip.mv-special .mv-function button{height:25px;padding:1px 4px}
+#mv-bb .mv .mv-strip.mv-special{border-top:1px solid var(--m-line);padding-top:5px}
+#mv-bb{max-width:min(660px,96vw)}
+#mv-bb .mv .mv-strip{max-width:min(640px,90vw)}
+#mv-bb .mv .mv-strip.mv-special .mv-function button{min-width:37px}
+#mv-bb .mv .mv-strip.mv-special .mv-counter button.mv-step{width:17px;min-width:17px}
+#cubes_list .outliner_object:has(>.mv-branch-tags)>.cube_name:disabled{field-sizing:content;flex:0 1 auto;min-width:2ch;width:auto;text-overflow:ellipsis}
+#cubes_list .mv-branch-tags{display:inline-flex;margin:0 auto 0 4px;align-items:center;gap:3px;max-width:40%;min-width:22px;overflow:hidden;vertical-align:middle}
+#cubes_list .cube_name:enabled+.mv-branch-tags{display:none}
+
+#cubes_list .mv-branch-chip.mv-muted{opacity:.6;background:transparent;border-style:dashed}
+#mv-trigger.mv-suspended{background:var(--color-button);color:var(--color-accent)}
+
+#cubes_list .mv-branch-chip{box-sizing:border-box;display:inline-block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:16px;max-width:100%;padding:0 5px;line-height:18px;height:18px;font-size:12px;font-weight:600;border-radius:4px;cursor:pointer;text-align:center;background:var(--color-accent);color:var(--color-accent_text,#fff)}
+#cubes_list .mv-branch-chip.mv-muted{background:var(--color-button);color:var(--color-text);opacity:.65}
+#cubes_list .mv-branch-chip.mv-temp{outline:1px dashed currentColor;outline-offset:-3px}
+#cubes_list .mv-branch-chip:hover,#cubes_list .mv-branch-chip:focus-visible{opacity:1;filter:brightness(1.15)}
+
