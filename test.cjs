@@ -288,3 +288,48 @@ test('bulk selection respects deep hidden parents and toggles a complete selecti
  assert.deepEqual(Outliner.selected,[])
  assert.equal(t.allSelection,null)
 })
+
+test('outline batches keep independent strips, including models above the 16-bit boundary',()=>{
+ const indices=vm.runInThisContext('(function(Plugin,MorphVariants){'+read('src/bb-main.js')+'\nreturn outlineIndices})')({register(){}},()=>V)
+ for(const size of [2,4097]){
+  const edges=indices(size)
+  assert.equal(edges.length,size*30)
+  for(let i=0;i<edges.length;i+=2){
+   assert.equal(edges[i]+1,edges[i+1])
+   assert.equal(Math.floor(edges[i]/16),Math.floor(edges[i+1]/16))
+  }
+  assert.equal(edges.at(-1),16*size-1)
+ }
+})
+
+test('model-view updates preserve subpixel motion and react to camera changes',()=>{
+ class Matrix4 {
+  constructor(){this.elements=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}
+  equals(other){return other.elements.every((v,i)=>v===this.elements[i])}
+  copy(m){this.elements=m.elements.slice()}
+  multiplyMatrices(view,world){
+   this.copy(world)
+   this.elements[12]+=view.elements[12]
+   return this
+  }
+ }
+ class Buffer {constructor(array){this.array=array}setUsage(){}}
+ class Attribute {constructor(buffer){this.buffer=buffer}}
+ const factory=vm.runInThisContext('(function(Plugin,MorphVariants,THREE){'+read('src/bb-main.js')+'\nreturn modelViews})')({register(){}},()=>V,{Matrix4,InterleavedBuffer:Buffer,InterleavedBufferAttribute:Attribute})
+ const view=factory(),camera={matrixWorldInverse:new Matrix4()},world=new Matrix4()
+ let data
+ view.bind({setAttribute(k,a){data=a.buffer.array}},4)
+ camera.matrixWorldInverse.elements[12]=-10000000
+ world.elements[12]=10000000.25
+ view.begin(camera)
+ view.put(1,2,world,true)
+ assert.equal(data[15],0.25)
+ assert.equal(data[27],0.25)
+ camera.matrixWorldInverse.elements[12]+=1
+ view.begin(camera)
+ view.put(1,2,world,false)
+ assert.equal(data[15],1.25)
+ assert.equal(data[3],0)
+ assert.equal(data[39],0)
+ view.release()
+})

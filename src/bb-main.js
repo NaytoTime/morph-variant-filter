@@ -653,13 +653,18 @@ function installUVOverview(){
   const x=(point.clientX-rect.left)*view.width/rect.width,y=(point.clientY-rect.top)*view.height/rect.height
   const bucket=view.cells.get(Math.floor(y/32)*65536+Math.floor(x/32))
   if(!bucket)return
+  let other
   for(let i=bucket.length-1;i>=0;i--){
    const f=bucket[i]
-   if(x>=f.x&&y>=f.y&&x<f.right&&y<f.bottom)return f
+   if(x>=f.x&&y>=f.y&&x<f.right&&y<f.bottom){
+    if(f.e.selected)return f
+    if(view.all&&!other)other=f
+   }
   }
+  return other
  }
  function move(ev){
-  if(!view||ev.buttons)return
+  if(!view||view.overlay||ev.buttons)return
   if(hover.contains(ev.target)&&ev.target!==hover)return
   const f=hit(ev)
   if(target===f)return
@@ -667,6 +672,7 @@ function installUVOverview(){
   if(!f){hover.remove();return}
   hover.replaceChildren()
   const selected=UVEditor.getSelectedFaces(f.e).includes(f.key)
+  hover.classList.toggle('unselected',!f.e.selected)
   hover.classList.toggle('selected',selected)
   if(selected)mountHandles(f)
   hover.style.left=f.x+'px';hover.style.top=f.y+'px'
@@ -702,7 +708,8 @@ function installUVOverview(){
  function press(ev){
   if(ev.button===1||hover.contains(ev.target)&&ev.target!==hover)return
   const f=hit(ev)
-  if(!f||!f.e.selected||f.e.locked)return
+  const t=active()
+  if(!t||!f||f.e.locked||(!f.e.selected&&(!view.all||!allowed(t,f.e))))return
   if(ev.type==='contextmenu')vm.selectFace(f.e,f.key,ev,true,false)
   else if(!ev.button){ev.preventDefault();vm.dragFace(f.e,f.key,ev)}
  }
@@ -713,7 +720,7 @@ function installUVOverview(){
   resetView();vm.$forceUpdate()
  })
  function palette(frame){
-  if(colors)return colors
+  if(colors&&colors.mode===vm.mode)return colors
   const sample=document.createElement('div')
   sample.className='cube_uv_face uv_face'
   sample.style.visibility='hidden';frame.appendChild(sample)
@@ -722,7 +729,7 @@ function installUVOverview(){
   sample.classList.add('selected')
   const highlight=style.borderLeftColor
   sample.remove()
-  return colors={border,stroke,fill,highlight}
+  return colors={mode:vm.mode,border,stroke,fill,highlight}
  }
  function attach(next){
   target=null;hover.remove()
@@ -745,7 +752,7 @@ function installUVOverview(){
   function paint(f){
    const {x,y,right,bottom}=f
    const first=Math.floor(x/32),last=Math.floor(right/32)
-   for(let row=Math.floor(y/32);row<=Math.floor(bottom/32);row++){
+   if(!next.overlay)for(let row=Math.floor(y/32);row<=Math.floor(bottom/32);row++){
     for(let col=first;col<=last;col++){
      const id=row*65536+col
      let bucket=cells.get(id)
@@ -761,12 +768,12 @@ function installUVOverview(){
    const faces=UVEditor.getSelectedFaces(e)
    for(const key in e.faces){
     const face=e.faces[key]
-    if(face.texture===null||tex!=0&&face.getTexture()!=tex)continue
+    if(face.texture===null||tex!=null&&tex!=0&&face.getTexture()!=tex)continue
     const [x,y,u,v]=face.uv,left=Math.min(x,u)*scale-1,top=Math.min(y,v)*scale-1
     const a=Math.max(Math.abs(x-u)*scale+2,border*2),b=Math.max(Math.abs(y-v)*scale+2,border*2)
     if(!(left>=originX-2&&top>=originY-2&&left+a<=originX+width+4&&top+b<=originY+height+4))continue
     const f={e,key,x:left,y:top,right:left+a,bottom:top+b}
-    if(faces.includes(key))selected.push(f)
+    if(!next.overlay&&faces.includes(key))selected.push(f)
     else paint(f)
    }
   }
@@ -781,11 +788,13 @@ function installUVOverview(){
  }
  patch(vm,'_render',function(prev,args){
   const id=++revision,t=active()
-  if(!t||vm.mode!=='uv'||vm.display_uv!=='selected_elements'){
+  const overlay=vm.mode==='paint'&&vm.uv_overlay
+  const all=overlay||vm.display_uv==='all_elements'
+  if(!t||(!overlay&&vm.mode!=='uv')||(!all&&vm.display_uv!=='selected_elements')){
    if(view||cached)clear(true)
    return prev.apply(this,args)
   }
-  const frame=vm.$refs.frame,list=vm.mappable_elements,width=vm.inner_width,height=vm.inner_height
+  const frame=vm.$refs.frame,list=all?vm.all_mappable_elements:vm.mappable_elements,width=vm.inner_width,height=vm.inner_height
   if(!frame||!list||list.length<128||!width||!height||width*height>4000000||Math.max(width,height)>4096){
    clear();return prev.apply(this,args)
   }
@@ -793,10 +802,10 @@ function installUVOverview(){
   if(!Number.isFinite(scale)||scale<=0){clear();return prev.apply(this,args)}
   // BB may run a render before loadData resolves the selected texture.
   // Avoid rasterizing that transient selection with the wrong scale.
-  const pending=!tex&&Texture.all.length>0
+  const pending=!tex&&Texture.all.length>0&&!(all&&!vm.mappable_elements.length)
   const revs=vm.uv_revisions,entries=[],revisions=[]
   let faceCount=0
-  let reuse=cached&&cached.tex===tex&&cached.width===width&&cached.height===height&&cached.ratio===ratio&&
+  let reuse=cached&&cached.all===all&&cached.overlay===overlay&&cached.tex===tex&&cached.width===width&&cached.height===height&&cached.ratio===ratio&&
     cached.scale===scale&&cached.list.length===list.length&&cached.project===Project
   for(let i=0;i<list.length;i++){
    const e=list[i]
@@ -820,7 +829,7 @@ function installUVOverview(){
   let minX=0,minY=0,maxX=width,maxY=height
   for(let i=0;i<list.length;i++){
    const e=list[i]
-   let live=!bulk&&!!entries[i]
+   let live=!overlay&&!bulk&&!!entries[i]
    if(!live&&!pending)for(const k in e.faces){
     const face=e.faces[k]
     if(face.texture===null)continue
@@ -835,7 +844,7 @@ function installUVOverview(){
   const extent={left:minX,top:minY,width:maxX-minX,height:maxY-minY}
   if(native.size===list.length||extent.width*extent.height>5000000){clear();return prev.apply(this,args)}
   const result=renderSubset(prev,this,args,[...native])
-  const next={frame,list:list.slice(),scale,width,height,tex,native,revisions,entries,ratio,project:Project,bulk,extent}
+  const next={frame,all,overlay,list:list.slice(),scale,width,height,tex,native,revisions,entries,ratio,project:Project,bulk,extent}
   const commit=()=>{if(revision===id&&frame.isConnected&&next.project===Project)draw(next)}
   if(pending&&typeof TickUpdates!=='undefined'&&TickUpdates.selection)requestAnimationFrame(commit)
   else vm.$nextTick(commit)
@@ -874,7 +883,309 @@ function mirrorCandidates(t,src,axes,centers){
  }
  return best.length===1?best[0]:best.flat()
 }
+// A BB cube outline is a strip of sixteen points. Index each adjacent
+// pair separately so no segment ever joins two different cubes.
+function outlineIndices(count){
+ const indices=new (count*16>65535?Uint32Array:Uint16Array)(count*30)
+ for(let i=0,j=0;i<count;i++)for(let k=i*16;k<i*16+15;k++){
+  indices[j++]=k;indices[j++]=k+1
+ }
+ return indices
+}
+// Preserve BB's per-object model-view precision. Pre-baking world
+// positions produces z-fighting at coincident UV and grid boundaries.
+function modelViews(){
+ const mv=new THREE.Matrix4(),view=new THREE.Matrix4()
+ let buffer,source,version,material,changed=false,dirtyBuffer=false
+ function bind(geo,size){
+  buffer=new THREE.InterleavedBuffer(new Float32Array(size*12),12)
+  buffer.setUsage(THREE.DynamicDrawUsage)
+  for(let i=0;i<3;i++)geo.setAttribute('mvRow'+i,new THREE.InterleavedBufferAttribute(buffer,4,i*4))
+ }
+ function begin(camera){
+  changed=!view.equals(camera.matrixWorldInverse)
+  view.copy(camera.matrixWorldInverse)
+ }
+ function put(first,count,world,dirty){
+  if(!changed&&!dirty)return
+  const m=mv.multiplyMatrices(view,world).elements,d=buffer.array
+  for(let j=first*12,end=j+count*12;j<end;j+=12){
+   d[j]=m[0];d[j+1]=m[4];d[j+2]=m[8];d[j+3]=m[12]
+   d[j+4]=m[1];d[j+5]=m[5];d[j+6]=m[9];d[j+7]=m[13]
+   d[j+8]=m[2];d[j+9]=m[6];d[j+10]=m[10];d[j+11]=m[14]
+  }
+  dirtyBuffer=true
+ }
+ function use(mat){
+  if(dirtyBuffer){buffer.needsUpdate=true;dirtyBuffer=false}
+  if(source!==mat||version!==mat.version||material.side!==mat.side){
+   material?.dispose()
+   material=mat.clone();source=mat;version=mat.version
+   const prefix='attribute vec4 mvRow0, mvRow1, mvRow2;\nvec4 mvPoint(vec3 p){vec4 v=vec4(p,1.0);return vec4(dot(mvRow0,v),dot(mvRow1,v),dot(mvRow2,v),1.0);}\n'
+   if(mat.isShaderMaterial){
+    material.uniforms=mat.uniforms
+    material.vertexShader=prefix+mat.vertexShader.replace('modelViewMatrix*vec4(position,1.0)','mvPoint(position)')
+   }else{
+    material.onBeforeCompile=shader=>{
+     shader.vertexShader=prefix+shader.vertexShader.replace('#include <project_vertex>','vec4 mvPosition=mvPoint(transformed); gl_Position=projectionMatrix*mvPosition;')
+    }
+    material.customProgramCacheKey=()=>'morph_selection_view'
+   }
+  }
+  if(mat.color)material.color.copy(mat.color)
+  if(mat.isLineBasicMaterial)material.linewidth=mat.linewidth
+  material.opacity=mat.opacity;material.depthTest=mat.depthTest;material.depthWrite=mat.depthWrite
+  return material
+ }
+ function release(){material?.dispose();material=source=buffer=null}
+ return {bind,begin,put,use,release}
+}
+function selectionSurface(scene){
+ const views=modelViews()
+ const matrix=new THREE.Matrix4(),eligible=[]
+ let mesh,capacity=0,slots=[],sorted=[],hidden=[],orderDirty=true
+ function restore(){
+  for(let i=0;i<hidden.length;i++)hidden[i].mask=1
+  hidden.length=0
+  if(mesh?.parent)mesh.parent.remove(mesh)
+ }
+ function release(){
+  restore();mesh?.geometry.dispose()
+  mesh=null;capacity=0;slots=[];sorted=[];eligible.length=0;views.release()
+ }
+ function allocate(n,material){
+  mesh?.geometry.dispose()
+  capacity=2**Math.ceil(Math.log2(n))
+  const geo=new THREE.BufferGeometry()
+  for(const [key,size] of [['position',3],['normal',3],['uv',2],['highlight',1]]){
+   const Type=key==='highlight'?Uint8Array:Float32Array
+   geo.setAttribute(key,new THREE.BufferAttribute(new Type(capacity*24*size),size))
+  }
+  geo.setIndex(new THREE.BufferAttribute(new Uint32Array(capacity*36),1))
+  views.bind(geo,capacity*24)
+  mesh=new THREE.Mesh(geo,material)
+  mesh.name='morph_selection_surface';mesh.frustumCulled=false;mesh.no_export=true
+  mesh.matrixAutoUpdate=false;mesh.raycast=()=>{}
+  slots=[];sorted=[]
+ }
+ function prepare(camera){
+  if(typeof CubeBatcher==='undefined'||CubeBatcher.enabled||
+     typeof Texture==='undefined'||Texture.all.length!==1||!(camera.layers.mask&1))return
+  const list=Outliner.elements,material=Texture.all[0].material
+  if(!material?.isShaderMaterial||!material.visible||!material.depthWrite||material.wireframe||
+     list.length>32768||list.length<256)return
+  if(!material.vertexShader?.includes('modelViewMatrix*vec4(position,1.0)')||!material.vertexShader.includes('attribute float highlight;')||!material.transparent)return
+  eligible.length=0
+  matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+  const proj=matrix.elements
+  let n=0,vertices=false,uv=false,high=false,reindex=false
+  for(let k=0;k<list.length;k++){
+   const e=list[k],m=e.mesh
+   if(!m?.visible)continue
+   if(!(e instanceof Cube)||m.material!==material||m.layers.mask!==1||m.renderOrder!==0||
+      m.isSkinnedMesh||m.castShadow||m.receiveShadow)return
+   let p=m.parent
+   while(p&&p!==scene&&p.visible)p=p.parent
+   if(p!==scene)continue
+   const geo=m.geometry,a=geo.attributes,idx=geo.index
+   if(!idx||idx.count%3||idx.count>36||geo.drawRange.start||geo.drawRange.count<idx.count||
+      a.position?.count!==24||a.normal?.count!==24||a.uv?.count!==24||a.highlight?.count!==24||
+      a.position.array?.length!==72||a.normal.array?.length!==72||a.uv.array?.length!==48||a.highlight.array?.length!==24||
+      a.position.itemSize!==3||a.normal.itemSize!==3||a.uv.itemSize!==2||a.highlight.itemSize!==1||a.highlight.normalized)return
+   eligible.push(m)
+  }
+  if(eligible.length<192)return
+  if(!mesh||capacity<eligible.length)allocate(eligible.length,material)
+  const g=mesh.geometry,attr=g.attributes
+  orderDirty=slots.length!==eligible.length
+  views.begin(camera)
+  for(const m of eligible){
+   const a=m.geometry.attributes,idx=m.geometry.index
+   const slot=slots[n]??={matrix:new Float64Array(16)}
+   const mw=m.matrixWorld.elements
+   let changed=slot.pos!==a.position||slot.pv!==a.position.version||slot.normal!==a.normal||slot.nv!==a.normal.version
+   if(!changed)for(let j=0;j<16;j++)if(mw[j]!==slot.matrix[j]){changed=true;break}
+   views.put(n*24,24,m.matrixWorld,changed)
+   if(changed){
+    const flip=m.matrixWorld.determinant()<0
+    if(slot.flip!==flip){slot.rank=-1;orderDirty=true}
+    slot.flip=flip
+    attr.position.array.set(a.position.array,n*72)
+    const normal=attr.normal.array,src=a.normal.array
+    for(let j=0,d=n*72;j<72;j+=3){
+     const x=src[j],y=src[j+1],z=src[j+2]
+     normal[d++]=mw[0]*x+mw[4]*y+mw[8]*z
+     normal[d++]=mw[1]*x+mw[5]*y+mw[9]*z
+     normal[d++]=mw[2]*x+mw[6]*y+mw[10]*z
+    }
+    slot.matrix.set(mw);slot.pos=a.position;slot.pv=a.position.version
+    slot.normal=a.normal;slot.nv=a.normal.version;vertices=true
+   }
+   if(slot.uv!==a.uv||slot.uvv!==a.uv.version){
+    attr.uv.array.set(a.uv.array,n*48);uv=true;slot.uv=a.uv;slot.uvv=a.uv.version
+   }
+   if(slot.hl!==a.highlight||slot.hv!==a.highlight.version){
+    attr.highlight.array.set(a.highlight.array,n*24);high=true;slot.hl=a.highlight;slot.hv=a.highlight.version
+   }
+   if(slot.index!==idx||slot.iv!==idx.version){
+    slot.index=idx;slot.iv=idx.version;slot.rank=-1;orderDirty=true
+   }
+   const x=mw[12],y=mw[13],z=mw[14]
+   const depth=(proj[2]*x+proj[6]*y+proj[10]*z+proj[14])/(proj[3]*x+proj[7]*y+proj[11]*z+proj[15])
+   if(slot.depth!==depth||slot.id!==m.id)orderDirty=true
+   slot.depth=depth;slot.id=m.id;slot.layers=m.layers;slot.start=n++*24
+  }
+  slots.length=n
+  if(vertices)attr.position.needsUpdate=attr.normal.needsUpdate=true
+  if(uv)attr.uv.needsUpdate=true
+  if(high)attr.highlight.needsUpdate=true
+  if(orderDirty){
+   sorted.length=n
+   for(let i=0;i<n;i++)sorted[i]=slots[i]
+   sorted.sort((a,b)=>b.depth-a.depth||a.id-b.id)
+   const out=g.index.array
+   let offset=0
+   for(const slot of sorted){
+    const idx=slot.index
+    if(offset!==slot.rank){
+     slot.rank=offset;reindex=true
+     for(let j=0;j<idx.count;j+=3){
+      out[offset+j]=slot.start+idx.array[j]
+      out[offset+j+1]=slot.start+idx.array[j+(slot.flip?2:1)]
+      out[offset+j+2]=slot.start+idx.array[j+(slot.flip?1:2)]
+     }
+    }
+    offset+=idx.count
+   }
+   if(reindex)g.index.needsUpdate=true
+   g.setDrawRange(0,offset)
+  }
+  mesh.material=views.use(material);scene.add(mesh)
+  for(const slot of sorted){hidden.push(slot.layers);slot.layers.mask=0}
+ }
+ return {restore,release,prepare}
+}
+function installSelectionBatches(){
+ if(typeof THREE==='undefined'||typeof Preview==='undefined'||!THREE.LineSegments||!THREE.InterleavedBuffer||
+    !THREE.ShaderLib?.basic?.vertexShader?.includes('#include <project_vertex>')||
+    !Preview.prototype?.render||!Canvas.scene?.onAfterRender||!Canvas.scene?.onBeforeRender||!Canvas.outlineMaterial)return
+ const scene=Canvas.scene,threshold=96
+ let drawing=false,current=null,disabled=false
+ function makeBatch(grid){
+  const hidden=[],slots=[],views=modelViews()
+  let object,points,capacity=0
+  function restore(){
+   for(const line of hidden)line.visible=true
+   hidden.length=0
+   if(object?.parent)object.parent.remove(object)
+  }
+  function release(){
+   restore()
+   object?.geometry.dispose()
+   object=null;points=null;capacity=0;slots.length=0;views.release()
+  }
+  function allocate(n,material){
+   object?.geometry.dispose()
+   const geo=new THREE.BufferGeometry()
+   capacity=2**Math.ceil(Math.log2(n))
+   points=new THREE.BufferAttribute(new Float32Array(capacity*3),3)
+   if(THREE.DynamicDrawUsage)points.setUsage(THREE.DynamicDrawUsage)
+   geo.setAttribute('position',points)
+   if(!grid)geo.setIndex(new THREE.BufferAttribute(outlineIndices(capacity/16),1))
+   views.bind(geo,capacity)
+   object=new THREE.LineSegments(geo,material)
+   object.name=grid?'morph_pixel_grid':'morph_selection_lines'
+   object.frustumCulled=false;object.matrixAutoUpdate=false;object.no_export=true
+   object.raycast=()=>{}
+   slots.length=0
+  }
+  function prepare(camera,list){
+   let material=grid?null:Canvas.outlineMaterial,order=0,size=0
+   for(let i=0;i<list.length;i++){
+    const e=list[i],mesh=e.mesh,line=grid?mesh?.grid_box:mesh?.outline
+    if(!line?.visible||!mesh.visible||line.parent!==mesh||line.children.length||line.frustumCulled||
+       !line.layers.test(camera.layers)||!(e instanceof Cube))continue
+    const mat=line.material
+    if(!mat?.visible||!mat.isLineBasicMaterial||mat.isLineDashedMaterial||mat.vertexColors)continue
+    if(grid){
+     if(!line.isLineSegments||mat.transparent||
+        !mat.depthWrite||!mat.depthTest||mat.clippingPlanes||mat.opacity!==1||mat.linewidth!==1)continue
+     if(!material)material=mat
+     else if(!material.color.equals(mat.color)||material.depthFunc!==mat.depthFunc)continue
+    }else if(!line.isLine||line.isLineSegments||line.isLineLoop||mat!==material)continue
+    const geo=line.geometry,pos=geo?.attributes?.position
+    if(!pos||pos.itemSize!==3||!pos.array||pos.isInterleavedBufferAttribute||geo.index||pos.normalized||
+       geo.drawRange.start!==0||geo.drawRange.count<pos.count||
+       (grid?pos.count%2||!pos.count:pos.count!==16))continue
+    let node=mesh.parent
+    while(node&&node!==scene&&node.visible)node=node.parent
+    if(node!==scene)continue
+    if(!size)order=line.renderOrder
+    if(order!==line.renderOrder)continue
+    size+=pos.count;hidden.push(line)
+   }
+   if(hidden.length<threshold||size>524288){hidden.length=0;return}
+   if(capacity<size)allocate(size,material)
+   views.begin(camera)
+   let changed=false,offset=0
+   for(let i=0;i<hidden.length;i++){
+    const line=hidden[i],position=line.geometry.attributes.position
+    const slot=slots[i]??={matrix:new Float64Array(16)}
+    const m=line.matrixWorld.elements
+    let dirty=slot.position!==position||slot.version!==position.version||slot.offset!==offset
+    if(!dirty)for(let k=0;k<16;k++)if(slot.matrix[k]!==m[k]){dirty=true;break}
+    views.put(offset/3,position.count,line.matrixWorld,dirty)
+    if(dirty){
+     points.array.set(position.array,offset)
+     slot.position=position;slot.version=position.version;slot.matrix.set(m);slot.offset=offset;changed=true
+    }
+    offset+=position.count*3
+   }
+   slots.length=hidden.length
+   if(changed)points.needsUpdate=true
+   object.material=views.use(material);object.renderOrder=order
+   object.geometry.setDrawRange(0,grid?size:hidden.length*30)
+   // BB has updated world matrices before this callback. Only the current
+   // render sees the combined geometry. Picking and undo use the originals.
+   scene.add(object)
+   for(const line of hidden)line.visible=false
+  }
+  return {restore,release,prepare}
+ }
+ const outlines=makeBatch(false),grids=makeBatch(true),surface=selectionSurface(scene)
+ function restorePass(){surface.restore();outlines.restore();grids.restore();drawing=false}
+ function release(){surface.release();outlines.release();grids.release();drawing=false}
+ function prepare(camera){
+  if(!camera.layers.test(scene.layers)||!current.renderer.capabilities.isWebGL2)return
+  drawing=true
+  outlines.prepare(camera,Outliner.selected)
+  surface.prepare(camera)
+  if(Modes.paint?settings.painting_grid?.value:settings.pixel_grid?.value)grids.prepare(camera,Outliner.elements)
+ }
+ patch(scene,'onBeforeRender',function(prev,args){
+  const result=prev.apply(this,args)
+  if(current&&current.renderer===args[0]&&current.camera===args[2]&&!args[3]&&
+     !scene.overrideMaterial&&!drawing){
+   try{prepare(args[2])}catch(error){disabled=true;release();console.warn('Morph preview batches disabled',error)}
+  }
+  return result
+ })
+ patch(scene,'onAfterRender',function(prev,args){
+  if(current&&current.renderer===args[0]&&current.camera===args[2])restorePass()
+  return prev.apply(this,args)
+ })
+ patch(Preview.prototype,'render',function(prev,args){
+  if(disabled||current||!(this.renderer?.capabilities?.maxAttributes>=8)||!active()||!(Modes.edit||Modes.paint)||Outliner.selected.length<threshold||
+     Canvas.scene!==scene||this.renderer?.getRenderTarget?.())return prev.apply(this,args)
+  current=this
+  try{return prev.apply(this,args)}finally{restorePass();current=null}
+ })
+ event(Blockbench,'unselect_project',release)
+ event(Blockbench,'close_project',release)
+ dispose.push(release)
+}
 function protect(){
+ installSelectionBatches()
  installUVOverview()
  // Undo belongs to a project and is absent on the welcome screen.
  if(typeof BarItems!=='undefined'&&BarItems.undo)patch(BarItems.undo,'onClick',function(prev,args){
@@ -1137,4 +1448,4 @@ function unload(){
  for(const t of states.values()){releaseSelection(t);restore(t,false)}
  states.clear();ui?.destroy();container?.remove();container=null;panel?.remove();css?.delete()
 }
-Plugin.register('morph_variants',{title:'Morph 差分过滤器',author:'Morph',description:'同骨架换装、共用部件与绘制镜像隔离',icon:'layers',version:'0.4.0',variant:'both',min_version:'5.0.0',onload:boot,onunload:unload})
+Plugin.register('morph_variants',{title:'Morph 差分过滤器',author:'Morph',description:'同骨架换装、共用部件与绘制镜像隔离',icon:'layers',version:'0.4.1',variant:'both',min_version:'5.0.0',onload:boot,onunload:unload})
