@@ -84,7 +84,9 @@ function installVariantTree(){
     const li=document.getElementById(g.uuid)
     if(li?.__vue__?.node!==g)continue
     Outliner.syncNodeDomState(g)
-    for(const child of li.querySelectorAll('li.outliner_node')){
+    // Only direct replacements were inserted by the folded wrapper. Existing
+    // subtrees keep their own selection and visibility nodes.
+    for(const child of li.querySelectorAll(':scope > ul > li.outliner_node')){
      const e=child.__vue__?.node
      if(e)Outliner.syncNodeDomState(e)
     }

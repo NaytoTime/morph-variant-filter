@@ -173,7 +173,7 @@ function selectVariantCubes(t){
  const roots=Outliner.root.filter(g=>parents.has(g))
  const same=selected.length===next.length&&kept.size===next.length&&
   groups.length===roots.length&&roots.every((g,i)=>groups[i]===g)
- if(same){rememberAll(t);return true}
+ if(same){if(!stillAll(t))rememberAll(t);return true}
  Undo.initSelection()
  const uv=UVEditor.selected_element_faces
  const faces=next.length&&kept.size?UVEditor.getSelectedFaces(next[0]).slice():[]
@@ -240,13 +240,17 @@ function toggleAllVisibility(t){
  Undo.initEdit({elements,element_fields:['visibility'],mirror_modeling:false})
  try{
   for(const e of elements){
-   if(!t.snap.covered.has(e.uuid))e.visibility=!next
+   if(!t.snap.covered.has(e.uuid)){
+    e.visibility=!next
+    e.preview_controller?.updateVisibility?.(e)
+    if(Outliner.syncNodeDomState&&document.getElementById(e.uuid))Outliner.syncNodeDomState(e)
+   }
    else if(next)off.add(e.uuid)
    else off.delete(e.uuid)
   }
   t.v.off=[...off];t.scope.off=off;t.v.hiddenCompanions=next
   apply(t,false,true)
-  Canvas.updateVisibility()
+  if(!Outliner.syncNodeDomState)Canvas.updateVisibility()
   modeSwitch=true
   Undo.finishEdit('Toggle visibility')
   const entry=Undo.history[Undo.index-1]
@@ -313,11 +317,34 @@ function nativeVisibility(t,a,entry,undo){
  apply(t,false,true)
  return true
 }
-function apply(t,rebuild=false,refresh=false){
+// BB Community observes "locked" on every mounted row. When the only
+// lock-dependent control is the name, update that class in place. Leave
+// advanced toggles, custom rows and all other watchers on the native path.
+function updateFilterLock(e,locked){
+ const row=Outliner.syncNodeDomState&&document.getElementById(e.uuid)
+ const vm=row?.__vue__,watcher=vm?._watcher,el=row?.firstElementChild
+ if(!watcher||vm.node!==e||!watcher.active||!el||vm.options?.show_advanced_toggles||
+    typeof watcher.update!=='function'||el.querySelector('[toggle="locked"]')){
+  e.locked=locked;return
+ }
+ const input=el.querySelector('input.cube_name')
+ if(!input){e.locked=locked;return}
+ const update=watcher.update,own=Object.hasOwn(watcher,'update')
+ try{
+  watcher.update=()=>{}
+  e.locked=locked
+ }finally{
+  if(own)watcher.update=update
+  else delete watcher.update
+ }
+ input.classList.toggle('locked',locked)
+}
+function apply(t,rebuild=false,refresh=false,prepared=null){
  if(modeSwitch||!t||t.readonly)return
  modeSwitch=true
  try{
-  const ts=discover(t),sol=V.solve(t.v)
+  const ts=discover(t),sol=prepared||V.solve(t.v)
+  t.paintMasks=null;t.mirrorIndex=null
   const sc=rebuild||t.scope?.ts!==ts?indexScope(t,ts,sol):t.scope
   const {mask,ordered,covered,off}=sc,dirty=new Set()
   // Evaluate bindings in outliner order. A nested switch never reopens
@@ -363,7 +390,7 @@ function apply(t,rebuild=false,refresh=false){
    const was=e.visibility!==false,flip=!!e.locked!==locked
    if(!!shown===was&&!flip&&!force)return
    if(was!==!!shown)e.visibility=!!shown
-   if(flip)e.locked=locked
+   if(flip)updateFilterLock(e,locked)
    if('lock_visibility_snapshot' in e)e.lock_visibility_snapshot=locked?!!shown:undefined
    if(e instanceof Cube&&e.mesh){
     e.preview_controller.updateVisibility(e)
@@ -394,17 +421,32 @@ function apply(t,rebuild=false,refresh=false){
    if(!group){if(!locked)t.write.add(id);else t.write.delete(id)}
   }
   sc.ready=true
-  outline?.sync(t,rebuild)
+  if(!refresh||rebuild)outline?.sync(t,rebuild)
   const all=stillAll(t)
-  if(t.v.options.length&&prune(t)&&typeof updateSelection==='function')updateSelection()
-  if(all)rememberAll(t)
-  if(Outliner.syncNodeDomState){for(const e of changed)if(document.getElementById(e.uuid))Outliner.syncNodeDomState(e)}
-  else if(changed.length)Canvas.updateVisibility()
+  const selectionChanged=t.v.options.length&&prune(t)&&typeof updateSelection==='function'
+  if(selectionChanged)updateSelection()
+  if(all&&!stillAll(t))rememberAll(t)
+  if(Outliner.syncNodeDomState){
+   if(!selectionChanged)for(const e of changed)if(document.getElementById(e.uuid))Outliner.syncNodeDomState(e)
+  }else if(changed.length)Canvas.updateVisibility()
  }finally{modeSwitch=false}
 }
 function prune(t,visibleOnly=false){
  let changed=false
- for(const e of [...Cube.selected])if(!allowed(t,e,!visibleOnly)){e.unselect();changed=true}
+ const selected=Outliner.selected
+ let keep
+ for(let i=0;i<selected.length;i++){
+  const e=selected[i]
+  if(e instanceof Cube&&!allowed(t,e,!visibleOnly)){
+   if(!keep)keep=selected.slice(0,i)
+   e.selected=false
+   if(UVEditor.selected_element_faces)delete UVEditor.selected_element_faces[e.uuid]
+  }else if(keep)keep.push(e)
+ }
+ if(keep){
+  selected.splice(0,selected.length,...keep)
+  TickUpdates.selection=true;changed=true
+ }
  for(const g of [...(Group.multi_selected||[])]){
   const r=t.tree?.byId.get(g.uuid)
   if((r?.wrap&&!outline?.expanded())||g.locked||visibleOnly&&!g.visibility||r&&t.snap?.covered.has(r.id)&&!t.snap.visible(r.id)){
@@ -422,7 +464,7 @@ function change(v,msg,nav=false,create=null,existing=[]){
  const t=state()
  if(t?.spread)throw Error('请先收回差分')
  if(!t||paintActive)throw Error('请结束笔画后再切换')
- V.solve(v)
+ const solution=V.solve(v)
  const old=t.v,oldTemp=new Map(t.temp)
  const edit=!nav,aspects=create?{outliner:true,elements:[],groups:existing.slice(),textures:[],bitmap:true,selection:true}:{}
  if(edit&&Undo.current_save)throw Error('请先完成当前编辑')
@@ -434,7 +476,7 @@ function change(v,msg,nav=false,create=null,existing=[]){
   }
   t.unlock='';t.v=v
   if(edit)t.indexed=null
-  apply(t,edit)
+  apply(t,edit,false,nav?solution:null)
   if(edit){
    modeSwitch=true
    try{Undo.finishEdit('Morph · '+msg)}finally{modeSwitch=false}
@@ -496,9 +538,9 @@ function render(){
 }
 function save({model}){
  const t=state();if(!t)return
+ if(!t.readonly&&!t.v.source&&!t.v.options.length){delete model.morph_variants;return}
  if(!t.readonly&&!modeSwitch&&(!t.tree||t.tree.ng!==Group.all.length||t.tree.nc!==Cube.all.length||t.tree.groups.some(r=>r.name!==r.e.name||r.parent?.e!==(r.e.parent instanceof Group?r.e.parent:undefined)))){t.tree=null;apply(t,true);render()}
  if(t.readonly){model.morph_variants=t.raw;return}
- if(!t.v.source&&!t.v.options.length){delete model.morph_variants;return}
  model.morph_variants=V.copy(t.v)
  function clean(g){
   const b=t.v.base[g.uuid]
@@ -533,77 +575,222 @@ function patch(obj,key,fn){
  dispose.push(()=>{if(obj[key]===wrapped)obj[key]=prev})
 }
 const active=()=>{const t=Project&&states.get(Project);return t?.v.options.length&&!t.readonly?t:null}
-// Large per-face UV selections can mount thousands of interactive nodes.
-// Outside the UV viewport, batch the unselected outlines into a single layer.
-// Only the render pass sees the reduced list. UV commands always get all cubes.
+// A large UV view keeps the native nodes for selected faces and draws
+// the rest once. Pointer hits forward to BB's own selection and drag tools.
 function installUVOverview(){
  const vm=typeof UVEditor!=='undefined'&&UVEditor.vue,viewport=vm?.$refs?.viewport
- if(!viewport||!vm._render||!vm.getDisplayedUVElements||!vm.$nextTick||!vm.uv_revisions)return
+ if(!viewport||!vm._render||!vm.getDisplayedUVElements||!vm.$nextTick||!vm.uv_revisions||
+    !vm.dragFace||!vm.selectFace||!vm.resizeFace||!vm.rotateFace||!vm.$options?.components?.['uv-editor-element'])return
  const layer=document.createElement('canvas'),ctx=layer.getContext('2d')
  if(!ctx)return
+ const hover=document.createElement('div')
+ hover.className='cube_uv_face uv_face'
  layer.className='mv-uv-overview'
  layer.style.cssText='position:absolute;pointer-events:none;z-index:2'
- let editing=null,revision=0
- function enter(){
-  if(!layer.isConnected)return
-  editing=active()?.allSelection
-  vm.$forceUpdate()
+ let revision=0,view=null,target=null
+ function clear(){view=null;target=null;layer.remove();hover.remove()}
+ function hit(ev){
+  if(!view||!layer.isConnected||vm.mode!=='uv'||view.project!==Project)return
+  if(ev.target!==view.frame&&ev.target!==hover)return
+  const point=ev.touches?.[0]||ev,rect=view.frame.getBoundingClientRect()
+  const x=(point.clientX-rect.left)*view.width/rect.width,y=(point.clientY-rect.top)*view.height/rect.height
+  const bucket=view.cells.get(Math.floor(y/32)*65536+Math.floor(x/32))
+  if(!bucket)return
+  for(let i=bucket.length-1;i>=0;i--){
+   const f=bucket[i]
+   if(x>=f.x&&y>=f.y&&x<f.right&&y<f.bottom)return f
+  }
  }
- viewport.addEventListener('pointerenter',enter)
+ function move(ev){
+  if(!view||ev.buttons)return
+  if(hover.contains(ev.target)&&ev.target!==hover)return
+  const f=hit(ev)
+  if(target===f)return
+  target=f
+  if(!f){hover.remove();return}
+  hover.replaceChildren()
+  const selected=UVEditor.getSelectedFaces(f.e).includes(f.key)
+  hover.classList.toggle('selected',selected)
+  if(selected)mountHandles(f)
+  hover.style.left=f.x+'px';hover.style.top=f.y+'px'
+  hover.style.setProperty('--width',f.right-f.x+'px')
+  hover.style.setProperty('--height',f.bottom-f.y+'px')
+  hover.title=vm.face_names[f.key]||''
+  if(hover.parentNode!==view.frame)view.frame.appendChild(hover)
+ }
+ function mountHandles(f){
+  // Use the editor's resize and rotation tools for the hovered selected
+  // face. Only this face needs interactive handles during bulk UV edits.
+  hover.textContent=vm.face_names[f.key]||''
+  for(const [dx,dy,corner,rotation] of [[0,-1],[0,1],[-1,0],[1,0],[-1,-1,'nw',0],[1,-1,'ne',270],[-1,1,'sw',90],[1,1,'se',180]]){
+   const h=document.createElement('div')
+   h.className=corner?'uv_resize_corner uv_c_'+corner:'uv_resize_side '+(dx?'vertical':'horizontal')
+   if(dx>0)h.style.left='var(--width)'
+   if(dy>0)h.style.top='var(--height)'
+   if(!dx)h.style.width='var(--width)'
+   if(!dy)h.style.height='var(--height)'
+   h.onmousedown=h.ontouchstart=ev=>vm.resizeFace(f.key,ev,dx,dy)
+   if(corner&&f.e.faces[f.key].rotation===rotation){
+    h.classList.add('main_corner')
+    if(vm.cube_uv_rotation){
+     const spin=document.createElement('div')
+     spin.className='uv_rotate_field'
+     spin.onmousedown=spin.ontouchstart=ev=>{ev.stopPropagation();vm.rotateFace(ev)}
+     h.appendChild(spin)
+    }
+   }
+   hover.appendChild(h)
+  }
+ }
+ function press(ev){
+  if(ev.button===1||hover.contains(ev.target)&&ev.target!==hover)return
+  const f=hit(ev)
+  if(!f||!f.e.selected||f.e.locked)return
+  if(ev.type==='contextmenu')vm.selectFace(f.e,f.key,ev,true,false)
+  else if(!ev.button){ev.preventDefault();vm.dragFace(f.e,f.key,ev)}
+ }
+ const handlers={pointermove:move,mousedown:press,touchstart:press,contextmenu:press,pointerleave:ev=>{if(ev.target===viewport){target=null;hover.remove()}}}
+ for(const [k,fn] of Object.entries(handlers))viewport.addEventListener(k,fn,{capture:true,passive:false})
  dispose.push(()=>{
-  viewport.removeEventListener('pointerenter',enter)
-  revision++;layer.remove();vm.$forceUpdate()
+  for(const [k,fn] of Object.entries(handlers))viewport.removeEventListener(k,fn,true)
+  revision++;clear();vm.$forceUpdate()
  })
- function draw(frame,list,scale,width,height,tex){
-  const sample=frame.querySelector('.cube_uv_face')
-  if(!sample)return false
-  const style=getComputedStyle(sample),ratio=Math.min(window.devicePixelRatio||1,2)
+ function draw(next){
+  const {frame,list,scale,tex}=next
+  const {left:originX,top:originY,width,height}=next.extent
+  target=null;hover.remove()
+  hover.replaceChildren();hover.classList.remove('selected')
+  hover.style.visibility='hidden';frame.appendChild(hover)
+  const style=getComputedStyle(hover),ratio=Math.min(window.devicePixelRatio||1,2)
+  const border=parseFloat(style.borderLeftWidth)||1,stroke=style.borderLeftColor,fill=style.backgroundColor
+  hover.classList.add('selected')
+  const highlight=style.borderLeftColor
+  hover.classList.remove('selected')
+  hover.remove();hover.style.visibility=''
   const w=Math.ceil((width+4)*ratio),h=Math.ceil((height+4)*ratio)
   if(layer.width!==w)layer.width=w
   if(layer.height!==h)layer.height=h
-  layer.style.left=layer.style.top='-2px'
+  layer.style.left=(originX-2)+'px';layer.style.top=(originY-2)+'px'
   layer.style.width=(width+4)+'px';layer.style.height=(height+4)+'px'
-  ctx.setTransform(ratio,0,0,ratio,ratio*2,ratio*2)
-  ctx.clearRect(-2,-2,width+4,height+4)
-  ctx.fillStyle=style.backgroundColor;ctx.strokeStyle=style.borderColor
-  const border=parseFloat(style.borderLeftWidth)||1
-  ctx.lineWidth=border
-  for(let i=1;i<list.length;i++)for(const key in list[i].faces){
-   const face=list[i].faces[key]
-   if(face.texture===null||tex!=0&&face.getTexture()!=tex)continue
-   const [x,y,u,v]=face.uv
-   const left=Math.min(x,u)*scale-1,top=Math.min(y,v)*scale-1
-   const a=Math.max(Math.abs(x-u)*scale+2,border*2),b=Math.max(Math.abs(y-v)*scale+2,border*2)
-   ctx.fillRect(left,top,a,b)
-   ctx.strokeRect(left+border/2,top+border/2,a-border,b-border)
+  ctx.setTransform(ratio,0,0,ratio,ratio*(2-originX),ratio*(2-originY))
+  ctx.clearRect(originX-2,originY-2,width+4,height+4)
+  ctx.fillStyle=fill;ctx.strokeStyle=stroke;ctx.lineWidth=border
+  const cells=next.cells=new Map(),selected=[]
+  function paint(f){
+   const {x,y,right,bottom}=f
+   const first=Math.floor(x/32),last=Math.floor(right/32)
+   for(let row=Math.floor(y/32);row<=Math.floor(bottom/32);row++){
+    for(let col=first;col<=last;col++){
+     const id=row*65536+col
+     let bucket=cells.get(id)
+     if(!bucket)cells.set(id,bucket=[])
+     bucket.push(f)
+    }
+   }
+   ctx.fillRect(x,y,right-x,bottom-y)
+   ctx.strokeRect(x+border/2,y+border/2,right-x-border,bottom-y-border)
   }
+  for(const e of list){
+   if(next.native.has(e))continue
+   for(const key in e.faces){
+    const face=e.faces[key]
+    if(face.texture===null||tex!=0&&face.getTexture()!=tex)continue
+    const [x,y,u,v]=face.uv,left=Math.min(x,u)*scale-1,top=Math.min(y,v)*scale-1
+    const a=Math.max(Math.abs(x-u)*scale+2,border*2),b=Math.max(Math.abs(y-v)*scale+2,border*2)
+    if(!(left>=originX-2&&top>=originY-2&&left+a<=originX+width+4&&top+b<=originY+height+4))continue
+    const f={e,key,x:left,y:top,right:left+a,bottom:top+b}
+    if(UVEditor.getSelectedFaces(e).includes(key))selected.push(f)
+    else paint(f)
+   }
+  }
+  ctx.strokeStyle=highlight
+  for(const f of selected)paint(f)
   if(layer.parentNode!==frame)frame.appendChild(layer)
-  return true
+  view=next
  }
  patch(vm,'_render',function(prev,args){
-  const id=++revision,t=active(),frame=vm.$refs.frame,list=vm.mappable_elements
-  const width=vm.inner_width,height=vm.inner_height
-  if(!t?.allSelection||editing===t.allSelection||vm.mode!=='uv'||vm.display_uv!=='selected_elements'||
-     !frame||!list||list.length<256||!width||!height||width*height>4000000||viewport.matches(':hover')||
-     !list.every(e=>e instanceof Cube&&!e.box_uv&&!UVEditor.getSelectedFaces(e).length)){
-   layer.remove()
+  const id=++revision,t=active()
+  if(!t||vm.mode!=='uv'||vm.display_uv!=='selected_elements'){
+   if(view)clear()
    return prev.apply(this,args)
   }
-  const scale=width/vm.uv_resolution[0],tex=vm.texture
-  for(const e of list)void vm.uv_revisions[e.uuid]
+  const frame=vm.$refs.frame,list=vm.mappable_elements,width=vm.inner_width,height=vm.inner_height
+  if(!frame||!list||list.length<128||!width||!height||width*height>4000000||Math.max(width,height)>4096){
+   clear();return prev.apply(this,args)
+  }
+  const tex=vm.texture,native=new Set(),revisions=[]
+  // A selection change can render once at the old 16x16 resolution
+  // before loadData resolves the selected 256x256 texture.
+  const pending=!tex&&Texture.all.length>0
+  const scale=width/vm.uv_resolution[0]
+  if(!Number.isFinite(scale)||scale<=0){clear();return prev.apply(this,args)}
+  let minX=0,minY=0,maxX=width,maxY=height,faceCount=0
+  for(const e of list)if(UVEditor.getSelectedFaces(e).length&&++faceCount>32)break
+  const bulk=faceCount>32
+  let reuse=view&&view.bulk===bulk&&view.frame===frame&&view.tex===tex&&view.width===width&&view.height===height&&
+    view.scale===scale&&view.list.length===list.length&&view.project===Project&&layer.isConnected
+  for(let i=0;i<list.length;i++){
+   const e=list[i]
+   if(!(e instanceof Cube)||e.box_uv){clear();return prev.apply(this,args)}
+   const rev=vm.uv_revisions[e.uuid]
+   revisions.push(rev)
+   let live=!bulk&&UVEditor.getSelectedFaces(e).length>0
+   if(!live&&!pending)for(const k in e.faces){
+    const face=e.faces[k]
+    if(face.texture===null)continue
+    const [x,y,u,v]=face.uv
+    const x0=Math.min(x,u)*scale,x1=Math.max(x,u)*scale,y0=Math.min(y,v)*scale,y1=Math.max(y,v)*scale
+    if(!(x0>=-width&&y0>=-height&&x1<=2*width&&y1<=2*height)){live=true;break}
+    minX=Math.min(minX,x0);maxX=Math.max(maxX,x1)
+    minY=Math.min(minY,y0);maxY=Math.max(maxY,y1)
+   }
+   if(live)native.add(e)
+   if(reuse&&(view.list[i]!==e||view.revisions[i]!==rev||view.native.has(e)!==live))reuse=false
+  }
+  const extent={left:minX,top:minY,width:maxX-minX,height:maxY-minY}
+  if(native.size===list.length||extent.width*extent.height>5000000){clear();return prev.apply(this,args)}
   const original=vm.getDisplayedUVElements
-  vm.getDisplayedUVElements=()=>[list[0]]
+  vm.getDisplayedUVElements=()=>[...native]
   let result
   try{result=prev.apply(this,args)}finally{vm.getDisplayedUVElements=original}
-  vm.$nextTick(()=>{
-   if(revision!==id||!frame.isConnected)return
-   if(!draw(frame,list,scale,width,height,tex)){
-    editing=t.allSelection
-    vm.$forceUpdate()
-   }
-  })
+  if(!reuse){
+   const next={frame,list:list.slice(),scale,width,height,tex,native,revisions,project:Project,bulk,extent}
+   vm.$nextTick(()=>{if(revision===id&&frame.isConnected&&next.project===Project)draw(next)})
+  }
   return result
  })
+}
+// Bucket by the candidate's lower corner. A mirrored interval starts at
+// 2*center - source.max. Keep the exact tolerance and ownership checks below.
+function mirrorCandidates(t,src,axes,centers){
+ let idx=t.mirrorIndex
+ const cell=x=>Math.floor(x*50)
+ if(!idx||idx.count!==Cube.all.length){
+  const maps=[new Map(),new Map(),new Map()]
+  for(const e of Cube.all){
+   for(let i=0;i<3;i++){
+    const k=cell(e.from[i]),map=maps[i]
+    let bucket=map.get(k)
+    if(!bucket)map.set(k,bucket=[])
+    bucket.push(e)
+   }
+  }
+  idx=t.mirrorIndex={maps,count:Cube.all.length}
+ }
+ let best,size=Infinity
+ for(let i=0;i<3;i++){
+  const x=axes[i]?2*centers[i]-src.to[i]:src.from[i],map=idx.maps[i]
+  const lo=cell(x-0.01),hi=cell(x+0.01)
+  if(!Number.isSafeInteger(lo)||!Number.isSafeInteger(hi))return Cube.all
+  const sets=[]
+  let n=0
+  for(let k=lo;k<=hi;k++){
+   const b=map.get(k)
+   if(b){sets.push(b);n+=b.length}
+  }
+  if(n<size){size=n;best=sets}
+ }
+ return best.length===1?best[0]:best.flat()
 }
 function protect(){
  installUVOverview()
@@ -677,7 +864,8 @@ function protect(){
   const centers=this.mirrorCenters?.(axes)||Array(3).fill(Format.centered_grid?0:8)
   const near=(x,y)=>Math.abs(x-y)<0.01,xyz=[0,1,2]
   if(xyz.every(i=>axes[i]?near(src.from[i]+src.to[i],centers[i]*2):!src.rotation[i]))return src
-  let matches=Cube.all.filter(e=>allowed(t,e)&&near(src.inflate,e.inflate)&&xyz.every(i=>axes[i]?
+  const candidates=Undo.current_save&&!paintActive?Cube.all:mirrorCandidates(t,src,axes,centers)
+  let matches=candidates.filter(e=>allowed(t,e)&&near(src.inflate,e.inflate)&&xyz.every(i=>axes[i]?
    near(src.to[i]+e.from[i],centers[i]*2)&&near(src.size(i),e.size(i))&&near(src.rotation[i],e.rotation[i]):
    near(src.from[i],e.from[i])&&near(src.to[i],e.to[i])))
   const owners=e=>{
@@ -710,8 +898,10 @@ function protect(){
   const t=active(),src=args[5]?.element
   if(t&&src&&!allowed(t,src)){this.paint_stroke_canceled=true;warn('请先解锁共用件或切换到对应款式');return}
   if(t&&requestTexture(t,src,args[0])){this.paint_stroke_canceled=true;return}
-  if(t){paintActive=true;startGuard(t,args[0])}
-  try{return prev.apply(this,args)}catch(err){paintActive=false;guard=null;throw err}
+  try{
+   if(t){paintActive=true;startGuard(t,args[0])}
+   return prev.apply(this,args)
+  }catch(err){paintActive=false;guard=null;throw err}
  })
  patch(Painter,'movePaintTool',function(prev,args){
   const t=active(),src=args[6]?.element
@@ -734,7 +924,19 @@ function startGuard(t,tex){
  if(!tex?.canvas||tex.layers_enabled)return
  const {width:w,height:h}=tex.canvas
  if(!w||!h||w*h>16777216)return
- const ctx=tex.canvas.getContext('2d'),sx=w/tex.getUVWidth(),sy=tex.display_height/tex.getUVHeight(),mask=new Uint8Array(w*h)
+ const ctx=tex.canvas.getContext('2d'),sx=w/tex.getUVWidth(),sy=tex.display_height/tex.getUVHeight()
+ // Cache coverage only. Pixel values always come from the current stroke.
+ const signature=[w,h,sx,sy,tex.display_height,tex.frameCount,Texture.all.length,Texture.getDefault()?.uuid].join('/')
+ let cache=t.paintMasks
+ if(!cache||cache.tex!==tex||cache.signature!==signature||cache.canvas!==tex.canvas){
+  cache=t.paintMasks={tex,signature,canvas:tex.canvas,...guardCoverage(t,tex,w,h,sx,sy)}
+ }
+ if(!cache.mask)return
+ const {mask,x,y,width,height}=cache
+ guard={ctx,tex,mask,x,y,width,height,w,h,old:ctx.getImageData(x,y,width,height)}
+}
+function guardCoverage(t,tex,w,h,sx,sy){
+ let mask,left=w,right=0,low=h,high=0
  for(const e of Cube.all){
   if(!t.snap.covered.has(e.uuid)||allowed(t,e))continue
   for(const f of Object.values(e.faces)){
@@ -745,20 +947,26 @@ function startGuard(t,tex){
    if(x>=x2)continue
    for(let frame=0;frame<(tex.frameCount||1);frame++){
     const dy=frame*tex.display_height,top=Math.max(0,dy+Math.floor(Math.min(b,d)*sy)),bottom=Math.min(h,dy+Math.ceil(Math.max(b,d)*sy))
+    if(top>=bottom)continue
+    mask??=new Uint8Array(w*h)
+    left=Math.min(left,x);right=Math.max(right,x2);low=Math.min(low,top);high=Math.max(high,bottom)
     for(let y=top;y<bottom;y++)mask.fill(1,y*w+x,y*w+x2)
    }
   }
  }
- guard={ctx,tex,mask,w,h,old:ctx.getImageData(0,0,w,h)}
+ return {mask,x:left,y:low,width:right-left,height:high-low}
 }
 function endGuard(){
  if(!guard)return
- const {ctx,tex,mask,w,h,old}=guard
+ const {ctx,tex,mask,x,y,width,height,w,h,old}=guard
  if(tex.canvas.width!==w||tex.canvas.height!==h)return
- const now=ctx.getImageData(0,0,w,h),a=new Uint32Array(now.data.buffer),b=new Uint32Array(old.data.buffer)
+ const now=ctx.getImageData(x,y,width,height),a=new Uint32Array(now.data.buffer),b=new Uint32Array(old.data.buffer)
  let n=0
- for(let i=0;i<mask.length;i++)if(mask[i]&&a[i]!==b[i]){a[i]=b[i];n++}
- if(n){ctx.putImageData(now,0,0);tex.updateChangesAfterEdit?.();warn('保护了 '+n+' 个其他款式或共用件使用的像素')}
+ for(let row=0,i=0;row<height;row++){
+  let offset=(row+y)*w+x
+  for(let col=0;col<width;col++,i++)if(mask[offset+col]&&a[i]!==b[i]){a[i]=b[i];n++}
+ }
+ if(n){ctx.putImageData(now,x,y);tex.updateChangesAfterEdit?.();warn('保护了 '+n+' 个其他款式或共用件使用的像素')}
 }
 function boot(){
  css=Blockbench.addCSS(MV_CSS)
@@ -798,7 +1006,9 @@ function boot(){
   if(!Project||modeSwitch)return
   const t=states.get(Project)
   if(!t||t.readonly)return
+  if(!paintActive){t.mirrorIndex=null;t.paintMasks=null}
   const item=ev?.entry&&t.edits.get(ev.entry)
+  if(!item&&!t.v.source&&!t.v.options.length){t.tree=null;return}
   if(item){
    t.unlock='';t.v=V.copy(item[name==='undo'?'before':'after']);t.temp=new Map(item[name==='undo'?'beforeTemp':'afterTemp']);t.tree=null
    apply(t,true);render();return
@@ -806,7 +1016,12 @@ function boot(){
   const a=ev?.aspects||ev?.entry?.post?.aspects
   const entry=ev?.entry||Undo.history[Undo.index-1]
   if(!paintActive&&t.tree&&nativeVisibility(t,a,entry,name==='undo'))return
-  const structure=!t.tree||a?.outliner||a?.groups?.length||a?.group||!a||t.tree.ng!==Group.all.length||t.tree.nc!==Cube.all.length
+  const changedGroup=e=>{
+   const r=t.tree?.byId.get(e.uuid)
+   return !r||r.e!==e||r.name!==e.name||r.parent?.e!==(e.parent instanceof Group?e.parent:undefined)||
+    t.snap?.covered.has(e.uuid)&&!!e.locked!==!!(t.last.get(e)?.[1]||!t.snap.visible(e.uuid))
+  }
+  const structure=!t.tree||a?.outliner||a?.groups?.some?.(changedGroup)||a?.group||!a||t.tree.ng!==Group.all.length||t.tree.nc!==Cube.all.length
   if(structure||a?.elements?.some?.(e=>t.tree.byId.get(e.uuid)?.parent?.e!==(e.parent instanceof Group?e.parent:undefined))){
    t.tree=null
    if(!paintActive){apply(t,true);render()}
@@ -832,4 +1047,4 @@ function unload(){
  for(const t of states.values())restore(t,false)
  states.clear();ui?.destroy();container?.remove();container=null;panel?.remove();css?.delete()
 }
-Plugin.register('morph_variants',{title:'Morph 差分过滤器',author:'Morph',description:'同骨架换装、共用部件与绘制镜像隔离',icon:'layers',version:'0.3.8',variant:'both',min_version:'5.0.0',onload:boot,onunload:unload})
+Plugin.register('morph_variants',{title:'Morph 差分过滤器',author:'Morph',description:'同骨架换装、共用部件与绘制镜像隔离',icon:'layers',version:'0.3.9',variant:'both',min_version:'5.0.0',onload:boot,onunload:unload})

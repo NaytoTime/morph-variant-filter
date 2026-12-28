@@ -204,3 +204,42 @@ test('bulk select preserves visible cube order, inherited face selection and gro
  Outliner.elements=[...Cube.all,{}]
  assert.equal(select(t),false)
 })
+
+test('mirror candidates include both tolerance boundaries and rebuild after geometry changes',()=>{
+ class Cube {}
+ const find=vm.runInThisContext('(function(Cube,Plugin,MorphVariants){'+read('src/bb-main.js')+'\nreturn mirrorCandidates})')(Cube,{register(){}},()=>V)
+ const t={},source={from:[1,5,4],to:[2,6,5]}
+ const near={from:[-2.009,5,4]},other={from:[-1.991,5,4]},far={from:[8,5,4]}
+ Cube.all=[near,other,far]
+ const candidates=()=>find(t,source,[true,false,false],[0,0,0])
+ assert.deepEqual(new Set(candidates()),new Set([near,other]))
+ far.from[0]=-2
+ t.mirrorIndex=null
+ assert(candidates().includes(far))
+})
+test('cached texture coverage respects each stroke, UV changes and clipped animated faces',()=>{
+ class Cube {}
+ class Group {}
+ const Texture={all:[],getDefault:()=>null}
+ const api=vm.runInThisContext('(function(Cube,Group,Texture,Plugin,MorphVariants,Blockbench){'+read('src/bb-main.js')+'\nreturn {startGuard,endGuard}})')(Cube,Group,Texture,{register(){}},()=>V,{showQuickMessage(){}})
+ const pixels=new Uint32Array(64)
+ const ctx={getImageData(x,y,w,h){
+  const data=new Uint32Array(w*h)
+  for(let j=0;j<h;j++)data.set(pixels.slice((y+j)*8+x,(y+j)*8+x+w),j*w)
+  return {data,width:w,height:h}
+ },putImageData({data,width:w,height:h},x,y){
+  for(let j=0;j<h;j++)pixels.set(data.slice(j*w,(j+1)*w),(y+j)*8+x)
+ }}
+ const tex={frameCount:2,display_height:4,getUVWidth:()=>8,getUVHeight:()=>4,canvas:{width:8,height:8,getContext:()=>ctx}}
+ const f={uv:[4,3,2,1],getTexture:()=>tex}
+ Cube.all=[{uuid:'locked',locked:true,faces:{north:f}}]
+ const t={snap:{covered:new Set(['locked'])}}
+ for(const n of [10,20]){
+  pixels[10]=n;pixels[42]=n
+  api.startGuard(t,tex);pixels.fill(1);api.endGuard()
+  assert.deepEqual([pixels[10],pixels[42],pixels[9]],[n,n,1])
+ }
+ f.uv=[-2,0,2,1];t.paintMasks=null;pixels.fill(7)
+ api.startGuard(t,tex);pixels.fill(2);api.endGuard()
+ assert.deepEqual([pixels[0],pixels[32],pixels[10]],[7,7,2])
+})
