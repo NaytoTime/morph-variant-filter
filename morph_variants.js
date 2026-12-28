@@ -1,6 +1,6 @@
 (function(){
 'use strict'
-const MV_CSS=".mv{--m-ink:var(--color-text,#25252b);--m-bg:var(--color-back,#fff);--m-soft:var(--color-button,#f0f0f3);--m-line:var(--color-border,#dedee5);--m-main:var(--color-accent,#8c304b);color:var(--m-ink);font:13px/1.45 system-ui,\"Microsoft YaHei\",sans-serif;padding:0;box-sizing:border-box;min-width:0}\n.mv *{box-sizing:border-box}\n.mv .mv-row{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin:5px 0}\n.mv .mv-row>strong,.mv .mv-row>span:not(.mv-cap){margin-right:auto}\n.mv .mv-cap{font-weight:500;overflow-wrap:anywhere}\n.mv button,.mv input[type=text],.mv select{font:inherit;height:auto;color:inherit;min-width:0;max-width:100%;padding:5px 8px;border:1px solid var(--m-line);background:var(--m-soft);border-radius:5px;line-height:1.35;cursor:pointer;white-space:normal;overflow-wrap:anywhere}\n.mv button:hover:not(:disabled){border-color:var(--m-main)}\n.mv button[aria-pressed=true],.mv button.mv-primary{background:var(--m-main);color:var(--color-accent_text,#fff);border-color:var(--m-main);font-weight:600}\n.mv button:disabled{opacity:.5;cursor:default}\n.mv select,.mv input[type=text]{flex:1 1 92px;white-space:nowrap;text-overflow:ellipsis}\n.mv input[type=text]{background:var(--m-bg);cursor:text;user-select:text}\n.mv .mv-sub,.mv small{font-size:12px;line-height:1.45;overflow-wrap:anywhere;opacity:.89}\n.mv.mv-dialog{position:fixed;inset:0;margin:auto;max-height:90vh;width:min(330px,94vw);height:fit-content;overflow:auto;background:var(--m-bg);border:1px solid var(--m-line);border-radius:10px;padding:12px 18px;box-shadow:0 14px 52px #0003}\n.mv.mv-dialog[open]{display:block}\n.mv.mv-dialog::backdrop{background:#0006}\n.mv.mv-dialog>.mv-row:last-child{justify-content:flex-end}\n#mv-trigger{flex:none;display:inline-flex;align-items:center;justify-content:center;max-width:145px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:100%;font:inherit;padding:0 9px;border:none;background:transparent;color:var(--color-text);cursor:pointer}\n#mv-trigger:hover,#mv-trigger[aria-expanded=true]{background:var(--color-button);color:var(--color-accent)}\n#mv-bb[hidden],#mv-trigger[hidden],.mv [hidden]{display:none!important}\n#mv-trigger.mv-fallback{position:fixed;bottom:6px;right:10px;height:26px;background:var(--color-back);z-index:160}\n#mv-bb{position:fixed;z-index:180;width:max-content;max-width:min(350px,96vw);max-height:72vh;overflow:auto;padding:7px;background:var(--color-back);border:1px solid var(--color-border);border-radius:7px;box-shadow:0 5px 26px #0005}\n#mv-preview{max-height:32vh;overflow:auto;border-bottom:1px solid var(--line);margin-bottom:8px}\n#mv-preview .mv button,#mv-preview .mv select{padding:4px 7px}\n#mv-preview .mv .mv-cap{min-width:30px;color:var(--muted)}\n.mv .mv-row{margin:0}\n.mv .mv-row+.mv-row,.mv .mv-body+.mv-sub:not(:empty){margin-top:6px}\n.mv .mv-strip,.mv .mv-choices{display:flex;align-items:center;gap:4px;flex-wrap:nowrap;min-width:0}\n.mv .mv-choices{position:relative;overflow:auto hidden;scrollbar-width:thin;flex:1}\n.mv .mv-strip button,.mv .mv-section{height:27px;line-height:19px;white-space:nowrap;flex:none;padding:3px 8px;overflow:hidden;text-overflow:ellipsis;max-width:120px}\n.mv .mv-strip button:not([aria-pressed=true]),.mv .mv-icon,.mv .mv-section{background:transparent;border-color:transparent}\n.mv .mv-strip button:not([aria-pressed=true]):hover,.mv .mv-icon:hover,.mv .mv-section:hover{background:var(--m-soft)}\n.mv button.mv-icon{width:26px;padding:0;font-size:17px;text-align:center;line-height:22px;height:26px}\n.mv .mv-section{width:auto;max-width:86px;padding:2px 3px;flex:0 0 auto}\n.mv .mv-section option{color:var(--m-ink);background:var(--m-bg)}\n.mv .mv-grow{flex:1}\n.mv button.mv-paused{opacity:.58;text-decoration:line-through}\n.mv .mv-rules{overflow:auto;max-height:45vh;margin:8px 0}\n.mv .mv-rules select{max-width:108px}\n.mv.mv-dialog{padding:12px 15px}\n.mv.mv-dialog .mv-body{margin-top:9px}\n.mv.mv-dialog>.mv-row:last-child{margin-top:9px}\n.mv.mv-dialog.mv-compact{width:min(268px,94vw)}\n.mv .mv-sub:empty{display:none}\n#mv-preview .mv{margin:7px 0}\n#mv-preview .mv .mv-strip{flex-wrap:wrap}\n#mv-preview .mv .mv-choices{flex-wrap:wrap;overflow:visible}\n#mv-preview .mv button.mv-icon{padding:0}\n\n.mv .mv-strip{min-width:0;max-width:100%;margin:0;gap:4px;padding:1px 0}\n.mv .mv-strip+.mv-strip{margin-top:5px}\n.mv .mv-label{flex:none;font-size:12px;padding:0 4px;opacity:.82;white-space:nowrap}\n.mv .mv-counter{gap:0;flex:1 1 auto;justify-content:center;overflow:visible}\n.mv .mv-counter button.mv-step,.mv .mv-counter button[data-mv-pick]{padding:0 4px;min-width:23px;line-height:25px;height:25px}\n.mv .mv-counter button.mv-step{font-size:19px}\n.mv .mv-counter button[data-mv-pick]{font-variant-numeric:tabular-nums}\n.mv .mv-counter+.mv-counter{border-left:1px solid var(--m-line)}\n.mv .mv-choices button[data-mv-pick],.mv .mv-palette button{touch-action:none;user-select:none}\n.mv .mv-palette{max-width:min(295px,90vw);gap:4px}\n.mv .mv-origin{opacity:.45}\n.mv .mv-target{outline:1.5px solid var(--m-main);outline-offset:-1px;border-radius:5px}\n.mv-gap,.mv-ghost{position:fixed;z-index:99999;pointer-events:none;background:var(--color-accent,#8c304b);color:var(--color-accent_text,#fff);border-radius:4px}\n.mv-ghost{padding:3px 7px;font:13px/1.4 system-ui;box-shadow:0 3px 8px #0003}\n.mv-gap{height:2px}\n#mv-preview .mv .mv-strip{flex-wrap:nowrap}\n#mv-preview .mv .mv-counter{flex-wrap:nowrap}\n#mv-preview .mv .mv-counter button{padding:0 3px}\n\n.mv .mv-counter button.mv-blank{min-width:23px;border:1px solid var(--m-line);height:25px}\n.mv .mv-strip button.mv-forced{outline:1px dashed currentColor;outline-offset:-3px}\n.mv .mv-strip.mv-special{gap:3px;flex-wrap:nowrap;overflow:auto hidden;scrollbar-width:thin;max-width:100%}\n.mv .mv-special .mv-counter,.mv .mv-special .mv-function{flex:none;gap:0;overflow:visible}\n.mv .mv-special .mv-counter+.mv-counter{border:0}\n.mv .mv-special .mv-label{padding:0 2px;font-size:12px}\n.mv .mv-special .mv-counter button,.mv .mv-special .mv-counter button.mv-step,.mv .mv-special .mv-counter button[data-mv-pick]{min-width:17px;padding:0 2px;height:24px;line-height:20px}\n.mv .mv-special .mv-function button{padding:2px 4px}\n#mv-preview .mv .mv-special .mv-function{flex-wrap:nowrap}\n#mv-preview .mv .mv-special .mv-counter button{padding:0 2px}\n\n.mv button.mv-linked{position:relative}\n.mv button.mv-linked::after{content:\"\";position:absolute;bottom:1px;left:18%;right:18%;height:3px;min-width:6px;border-radius:2px;background:var(--mv-link);box-shadow:0 0 0 1px #0005;pointer-events:none}\n.mv .mv-special .mv-counter button.mv-value{width:55px;flex:0 0 55px;max-width:55px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:12px;padding-inline:2px}\n.mv .mv-special .mv-counter[data-mv-lane=\"FaceFX\"] button.mv-value{width:82px;flex-basis:82px;max-width:82px}\n.mv .mv-special .mv-counter .mv-label{flex-shrink:0}\n.mv .mv-special .mv-counter button.mv-step{width:17px;min-width:17px;flex:none}\n.mv .mv-special .mv-function button{min-width:38px;font-size:12px}\n.mv .mv-strip:not(.mv-special) .mv-choices button[data-mv-pick]{min-width:48px;max-width:94px;text-overflow:ellipsis}\n.mv .mv-strip button.mv-explode{margin-left:auto;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center}\n.mv .mv-explode svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}\n.mv .mv-strip button.mv-explode[aria-pressed=true]{background:var(--m-main);color:var(--color-accent_text,#fff)}\n.mv .mv-strip button:disabled{pointer-events:none}\n\r\n\n#mv-bb{overscroll-behavior:contain}\n#mv-bb .mv button{min-width:0}\n#mv-bb .mv .mv-strip{max-width:min(334px,90vw)}\n#mv-bb .mv .mv-strip button{min-width:27px}\n#mv-bb .mv .mv-strip .mv-icon{min-width:25px}\n#mv-bb .mv .mv-section{appearance:auto}\n.mv.mv-dialog input[type=text]{padding:4px 7px}\n.mv.mv-dialog .mv-primary{padding:4px 10px}\n.mv.mv-dialog .mv-row>strong{font-size:14px}\n#mv-bb .mv .mv-strip .mv-counter button{min-width:23px}\n#mv-bb .mv .mv-strip .mv-counter{flex-shrink:0}\n#mv-bb .mv .mv-choices{padding:1px}\n#mv-bb .mv .mv-strip .mv-icon{box-shadow:none}\n#mv-bb .mv .mv-strip button:not([aria-pressed=true]){box-shadow:none}\n#mv-bb{max-width:min(389px,96vw)}\n#mv-bb .mv .mv-strip{max-width:min(371px,90vw)}\n#mv-bb .mv .mv-strip.mv-special .mv-counter button{min-width:18px}\n#mv-bb .mv .mv-strip.mv-special .mv-counter button[data-mv-pick]{min-width:22px}\n#mv-bb .mv .mv-strip.mv-special .mv-function button{height:25px;padding:1px 4px}\n#mv-bb .mv .mv-strip.mv-special{border-top:1px solid var(--m-line);padding-top:5px}\n#mv-bb{max-width:min(660px,96vw)}\n#mv-bb .mv .mv-strip{max-width:min(640px,90vw)}\n#mv-bb .mv .mv-strip.mv-special .mv-function button{min-width:37px}\n#mv-bb .mv .mv-strip.mv-special .mv-counter button.mv-step{width:17px;min-width:17px}\n#cubes_list .outliner_object:has(>.mv-branch-tags)>.cube_name:disabled{field-sizing:content;flex:0 1 auto;min-width:2ch;width:auto;text-overflow:ellipsis}\n#cubes_list .mv-branch-tags{display:inline-flex;margin:0 auto 0 4px;align-items:center;gap:3px;max-width:40%;min-width:22px;overflow:hidden;vertical-align:middle}\n#cubes_list .cube_name:enabled+.mv-branch-tags{display:none}\n\n#cubes_list .mv-branch-chip.mv-muted{opacity:.6;background:transparent;border-style:dashed}\n#mv-trigger.mv-suspended{background:var(--color-button);color:var(--color-accent)}\n\n#cubes_list .mv-branch-chip{box-sizing:border-box;display:inline-block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:16px;max-width:100%;padding:0 5px;line-height:18px;height:18px;font-size:12px;font-weight:600;border-radius:4px;cursor:pointer;text-align:center;background:var(--color-accent);color:var(--color-accent_text,#fff)}\n#cubes_list .mv-branch-chip.mv-muted{background:var(--color-button);color:var(--color-text);opacity:.65}\n#cubes_list .mv-branch-chip.mv-temp{outline:1px dashed currentColor;outline-offset:-3px}\n#cubes_list .mv-branch-chip:hover,#cubes_list .mv-branch-chip:focus-visible{opacity:1;filter:brightness(1.15)}\n\r\n"
+const MV_CSS=".mv{--m-ink:var(--color-text,#25252b);--m-bg:var(--color-back,#fff);--m-soft:var(--color-button,#f0f0f3);--m-line:var(--color-border,#dedee5);--m-main:var(--color-accent,#8c304b);color:var(--m-ink);font:13px/1.45 system-ui,\"Microsoft YaHei\",sans-serif;padding:0;box-sizing:border-box;min-width:0}\n.mv *{box-sizing:border-box}\n.mv .mv-row{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin:5px 0}\n.mv .mv-row>strong,.mv .mv-row>span:not(.mv-cap){margin-right:auto}\n.mv .mv-cap{font-weight:500;overflow-wrap:anywhere}\n.mv button,.mv input[type=text],.mv select{font:inherit;height:auto;color:inherit;min-width:0;max-width:100%;padding:5px 8px;border:1px solid var(--m-line);background:var(--m-soft);border-radius:5px;line-height:1.35;cursor:pointer;white-space:normal;overflow-wrap:anywhere}\n.mv button:hover:not(:disabled){border-color:var(--m-main)}\n.mv button[aria-pressed=true],.mv button.mv-primary{background:var(--m-main);color:var(--color-accent_text,#fff);border-color:var(--m-main);font-weight:600}\n.mv button:disabled{opacity:.5;cursor:default}\n.mv select,.mv input[type=text]{flex:1 1 92px;white-space:nowrap;text-overflow:ellipsis}\n.mv input[type=text]{background:var(--m-bg);cursor:text;user-select:text}\n.mv .mv-sub,.mv small{font-size:12px;line-height:1.45;overflow-wrap:anywhere;opacity:.89}\n.mv.mv-dialog{position:fixed;inset:0;margin:auto;max-height:90vh;width:min(330px,94vw);height:fit-content;overflow:auto;background:var(--m-bg);border:1px solid var(--m-line);border-radius:10px;padding:12px 18px;box-shadow:0 14px 52px #0003}\n.mv.mv-dialog[open]{display:block}\n.mv.mv-dialog::backdrop{background:#0006}\n.mv.mv-dialog>.mv-row:last-child{justify-content:flex-end}\n#mv-trigger{flex:none;display:inline-flex;align-items:center;justify-content:center;max-width:145px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:100%;font:inherit;padding:0 9px;border:none;background:transparent;color:var(--color-text);cursor:pointer}\n#mv-trigger:hover,#mv-trigger[aria-expanded=true]{background:var(--color-button);color:var(--color-accent)}\n#mv-bb[hidden],#mv-trigger[hidden],.mv [hidden]{display:none!important}\n#mv-trigger.mv-fallback{position:fixed;bottom:6px;right:10px;height:26px;background:var(--color-back);z-index:160}\n#mv-bb{position:fixed;z-index:180;width:max-content;max-width:min(350px,96vw);max-height:72vh;overflow:auto;padding:7px;background:var(--color-back);border:1px solid var(--color-border);border-radius:7px;box-shadow:0 5px 26px #0005}\n#mv-preview{max-height:32vh;overflow:auto;border-bottom:1px solid var(--line);margin-bottom:8px}\n#mv-preview .mv button,#mv-preview .mv select{padding:4px 7px}\n#mv-preview .mv .mv-cap{min-width:30px;color:var(--muted)}\n.mv .mv-row{margin:0}\n.mv .mv-row+.mv-row,.mv .mv-body+.mv-sub:not(:empty){margin-top:6px}\n.mv .mv-strip,.mv .mv-choices{display:flex;align-items:center;gap:4px;flex-wrap:nowrap;min-width:0}\n.mv .mv-choices{position:relative;overflow:auto hidden;scrollbar-width:thin;flex:1}\n.mv .mv-strip button,.mv .mv-section{height:27px;line-height:19px;white-space:nowrap;flex:none;padding:3px 8px;overflow:hidden;text-overflow:ellipsis;max-width:120px}\n.mv .mv-strip button:not([aria-pressed=true]),.mv .mv-icon,.mv .mv-section{background:transparent;border-color:transparent}\n.mv .mv-strip button:not([aria-pressed=true]):hover,.mv .mv-icon:hover,.mv .mv-section:hover{background:var(--m-soft)}\n.mv button.mv-icon{width:26px;padding:0;font-size:17px;text-align:center;line-height:22px;height:26px}\n.mv .mv-section{width:auto;max-width:86px;padding:2px 3px;flex:0 0 auto}\n.mv .mv-section option{color:var(--m-ink);background:var(--m-bg)}\n.mv .mv-grow{flex:1}\n.mv button.mv-paused{opacity:.58;text-decoration:line-through}\n.mv .mv-rules{overflow:auto;max-height:45vh;margin:8px 0}\n.mv .mv-rules select{max-width:108px}\n.mv.mv-dialog{padding:12px 15px}\n.mv.mv-dialog .mv-body{margin-top:9px}\n.mv.mv-dialog>.mv-row:last-child{margin-top:9px}\n.mv.mv-dialog.mv-compact{width:min(268px,94vw)}\n.mv .mv-sub:empty{display:none}\n#mv-preview .mv{margin:7px 0}\n#mv-preview .mv .mv-strip{flex-wrap:wrap}\n#mv-preview .mv .mv-choices{flex-wrap:wrap;overflow:visible}\n#mv-preview .mv button.mv-icon{padding:0}\n\n.mv .mv-strip{min-width:0;max-width:100%;margin:0;gap:4px;padding:1px 0}\n.mv .mv-strip+.mv-strip{margin-top:5px}\n.mv .mv-label{flex:none;font-size:12px;padding:0 4px;opacity:.82;white-space:nowrap}\n.mv .mv-counter{gap:0;flex:1 1 auto;justify-content:center;overflow:visible}\n.mv .mv-counter button.mv-step,.mv .mv-counter button[data-mv-pick]{padding:0 4px;min-width:23px;line-height:25px;height:25px}\n.mv .mv-counter button.mv-step{font-size:19px}\n.mv .mv-counter button[data-mv-pick]{font-variant-numeric:tabular-nums}\n.mv .mv-counter+.mv-counter{border-left:1px solid var(--m-line)}\n.mv .mv-choices button[data-mv-pick],.mv .mv-palette button{touch-action:none;user-select:none}\n.mv .mv-palette{max-width:min(295px,90vw);gap:4px}\n.mv .mv-origin{opacity:.45}\n.mv .mv-target{outline:1.5px solid var(--m-main);outline-offset:-1px;border-radius:5px}\n.mv-gap,.mv-ghost{position:fixed;z-index:99999;pointer-events:none;background:var(--color-accent,#8c304b);color:var(--color-accent_text,#fff);border-radius:4px}\n.mv-ghost{padding:3px 7px;font:13px/1.4 system-ui;box-shadow:0 3px 8px #0003}\n.mv-gap{height:2px}\n#mv-preview .mv .mv-strip{flex-wrap:nowrap}\n#mv-preview .mv .mv-counter{flex-wrap:nowrap}\n#mv-preview .mv .mv-counter button{padding:0 3px}\n\n.mv .mv-counter button.mv-blank{min-width:23px;border:1px solid var(--m-line);height:25px}\n.mv .mv-strip button.mv-forced{outline:1px dashed currentColor;outline-offset:-3px}\n.mv .mv-strip.mv-special{gap:3px;flex-wrap:nowrap;overflow:auto hidden;scrollbar-width:thin;max-width:100%}\n.mv .mv-special .mv-counter,.mv .mv-special .mv-function{flex:none;gap:0;overflow:visible}\n.mv .mv-special .mv-counter+.mv-counter{border:0}\n.mv .mv-special .mv-label{padding:0 2px;font-size:12px}\n.mv .mv-special .mv-counter button,.mv .mv-special .mv-counter button.mv-step,.mv .mv-special .mv-counter button[data-mv-pick]{min-width:17px;padding:0 2px;height:24px;line-height:20px}\n.mv .mv-special .mv-function button{padding:2px 4px}\n#mv-preview .mv .mv-special .mv-function{flex-wrap:nowrap}\n#mv-preview .mv .mv-special .mv-counter button{padding:0 2px}\n\n.mv button.mv-linked{position:relative}\n.mv button.mv-linked::after{content:\"\";position:absolute;bottom:1px;left:18%;right:18%;height:3px;min-width:6px;border-radius:2px;background:var(--mv-link);box-shadow:0 0 0 1px #0005;pointer-events:none}\n.mv .mv-special .mv-counter button.mv-value{width:55px;flex:0 0 55px;max-width:55px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:12px;padding-inline:2px}\n.mv .mv-special .mv-counter[data-mv-lane=\"FaceFX\"] button.mv-value{width:82px;flex-basis:82px;max-width:82px}\n.mv .mv-special .mv-counter .mv-label{flex-shrink:0}\n.mv .mv-special .mv-counter button.mv-step{width:17px;min-width:17px;flex:none}\n.mv .mv-special .mv-function button{min-width:38px;font-size:12px}\n.mv .mv-strip:not(.mv-special) .mv-choices button[data-mv-pick]{min-width:48px;max-width:94px;text-overflow:ellipsis}\n.mv .mv-strip button.mv-explode{margin-left:auto;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center}\n.mv .mv-explode svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}\n.mv .mv-strip button.mv-explode[aria-pressed=true]{background:var(--m-main);color:var(--color-accent_text,#fff)}\n.mv .mv-strip button:disabled{pointer-events:none}\n.mv .mv-collection-icon{width:15px;height:15px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round;vertical-align:-2px;pointer-events:none;margin-right:4px}\n.mv .mv-sets{max-height:min(50vh,330px);overflow:auto;margin:6px 0}\n.mv .mv-sets label{display:flex;align-items:center;cursor:pointer;gap:8px;padding:5px 4px;border-radius:4px}\n.mv .mv-sets label:hover{background:var(--m-soft)}\n.mv .mv-sets input{accent-color:var(--m-main);flex:none}\n.mv .mv-sets span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}\n.mv .mv-sets small{flex:none}\n.mv .mv-strip .mv-import{display:inline-flex;align-items:center;justify-content:center;margin-left:auto}\n.mv .mv-strip .mv-import svg{width:17px;height:17px;margin:0}\n.mv .mv-strip .mv-import~button.mv-explode{margin-left:0}\n.mv .mv-strip:not(.mv-special) .mv-choices button.mv-set-tag[data-mv-pick]{max-width:156px}\n\r\n\n#mv-bb{overscroll-behavior:contain}\n#mv-bb .mv button{min-width:0}\n#mv-bb .mv .mv-strip{max-width:min(334px,90vw)}\n#mv-bb .mv .mv-strip button{min-width:27px}\n#mv-bb .mv .mv-strip .mv-icon{min-width:25px}\n#mv-bb .mv .mv-section{appearance:auto}\n.mv.mv-dialog input[type=text]{padding:4px 7px}\n.mv.mv-dialog .mv-primary{padding:4px 10px}\n.mv.mv-dialog .mv-row>strong{font-size:14px}\n#mv-bb .mv .mv-strip .mv-counter button{min-width:23px}\n#mv-bb .mv .mv-strip .mv-counter{flex-shrink:0}\n#mv-bb .mv .mv-choices{padding:1px}\n#mv-bb .mv .mv-strip .mv-icon{box-shadow:none}\n#mv-bb .mv .mv-strip button:not([aria-pressed=true]){box-shadow:none}\n#mv-bb{max-width:min(389px,96vw)}\n#mv-bb .mv .mv-strip{max-width:min(371px,90vw)}\n#mv-bb .mv .mv-strip.mv-special .mv-counter button{min-width:18px}\n#mv-bb .mv .mv-strip.mv-special .mv-counter button[data-mv-pick]{min-width:22px}\n#mv-bb .mv .mv-strip.mv-special .mv-function button{height:25px;padding:1px 4px}\n#mv-bb .mv .mv-strip.mv-special{border-top:1px solid var(--m-line);padding-top:5px}\n#mv-bb{max-width:min(660px,96vw)}\n#mv-bb .mv .mv-strip{max-width:min(640px,90vw)}\n#mv-bb .mv .mv-strip.mv-special .mv-function button{min-width:37px}\n#mv-bb .mv .mv-strip.mv-special .mv-counter button.mv-step{width:17px;min-width:17px}\n#cubes_list .outliner_object:has(>.mv-branch-tags)>.cube_name:disabled{field-sizing:content;flex:0 1 auto;min-width:2ch;width:auto;text-overflow:ellipsis}\n#cubes_list .mv-branch-tags{display:inline-flex;margin:0 auto 0 4px;align-items:center;gap:3px;max-width:40%;min-width:22px;overflow:hidden;vertical-align:middle}\n#cubes_list .cube_name:enabled+.mv-branch-tags{display:none}\n\n#cubes_list .mv-branch-chip.mv-muted{opacity:.6;background:transparent;border-style:dashed}\n#mv-trigger.mv-suspended{background:var(--color-button);color:var(--color-accent)}\n\n#cubes_list .mv-branch-chip{box-sizing:border-box;display:inline-block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:16px;max-width:100%;padding:0 5px;line-height:18px;height:18px;font-size:12px;font-weight:600;border-radius:4px;cursor:pointer;text-align:center;background:var(--color-accent);color:var(--color-accent_text,#fff)}\n#cubes_list .mv-branch-chip.mv-muted{background:var(--color-button);color:var(--color-text);opacity:.65}\n#cubes_list .mv-branch-chip.mv-temp{outline:1px dashed currentColor;outline-offset:-3px}\n#cubes_list .mv-branch-chip:hover,#cubes_list .mv-branch-chip:focus-visible{opacity:1;filter:brightness(1.15)}\n\r\n"
 function MorphVariants(){
  const copy=x=>JSON.parse(JSON.stringify(x))
  const fresh=()=>({version:1,options:[],presets:[],base:{},off:[]})
@@ -11,7 +11,7 @@ function MorphVariants(){
   const map=new Map()
   for(const o of v.options){
    if(!valid(o.id)||map.has(o.id)||!o.name?.trim()||typeof o.slot!=='string'||![o.refs,o.needs,o.blocks].every(a=>Array.isArray(a)&&a.every(valid)))throw Error('差分编号、名称或绑定无效')
-   if([...map.values()].some(b=>b.slot===o.slot&&b.name===o.name))throw Error('这一栏已有同名款式')
+   if([...map.values()].some(b=>b.slot===o.slot&&b.name===o.name&&(!o.collection&&!b.collection||o.collection&&b.collection===o.collection)))throw Error('这一栏已有同名款式')
    map.set(o.id,o)
   }
   const done=new Set(),seen=new Set()
@@ -32,6 +32,71 @@ function MorphVariants(){
   return v
  }
  const mouth=o=>/^(嘴|口型|嘴型|表情|FaceFX)$/.test(o.slot)
+ // A collection and a prefix may cover the same group. The collection
+ // gates the prefix, while owners in the same family share that branch.
+ function gates(uses,on){
+  let ordinary=false,ordinaryOn=false,collection=false,collectionOn=false
+  for(const o of uses){
+   if(o.collection){collection=true;if(on.has(o.id))collectionOn=true}
+   else{ordinary=true;if(on.has(o.id))ordinaryOn=true}
+  }
+  return {active:(!ordinary||ordinaryOn)&&(!collection||collectionOn),collectionOn:!collection||collectionOn,
+   shared:uses.filter(o=>!o.collection).length>1||uses.filter(o=>o.collection).length>1}
+ }
+ function importCollections(v,sets,rows){
+  const by=new Map(rows.map(r=>[r.id,r])),added=[]
+  for(const c of sets){
+   if(!c.uuid||!c.name?.trim())continue
+   const all=new Set(c.children.map(x=>typeof x==='string'?x:x.uuid).filter(id=>by.get(id)?.group))
+   const refs=[...all].filter(id=>!by.get(id).chain.slice(0,-1).some(k=>all.has(k)))
+   if(!refs.length)continue
+   let o=v.options.find(o=>o.collection===c.uuid)
+   if(!o){
+    o=option(v,'set-'+c.uuid,'')
+    delete o.prefix;o.collection=c.uuid;o.name=c.name.trim()
+    o.lane='@set-'+o.id
+    o.on=rows.some(r=>!r.group&&r.e?.visibility!==false&&r.chain.some(id=>refs.includes(id)))
+   }
+   o.refs=refs
+   added.push(o)
+  }
+  if(!added.length)throw Error('请选择包含组的集合')
+  return added
+ }
+ function pupil(name){
+  const s=String(name||'').replace(/left|right|左|右/gi,'')
+  const result=/^(.*?)(?:pupil|iris|瞳孔|瞳|虹膜)(.*)$/i.exec(s)
+  if(!result)return ''
+  return (result[1]+' '+result[2]).replace(/[_ -]+/g,' ').trim()||'默认'
+ }
+ function scanPupils(v,groups,by){
+  const sets=new Map()
+  for(const g of groups){
+   const key=pupil(g.name)
+   const parent=by.get(g.chain.at(-2))
+   const variantParent=parent&&pupil(parent.name)
+   if(!key&&!variantParent)continue
+   if(key&&groups.some(r=>r.chain.at(-2)===g.id&&pupil(r.name)))continue
+   if(!key&&(!g.wrap||variantParent!=='默认'))continue
+   const k=key||g.p
+   if(!sets.has(k))sets.set(k,[])
+   sets.get(k).push(g)
+  }
+  for(const o of [...v.options]){
+   if(o.special==='pupil'&&!sets.has(o.pupil))drop(v,o)
+   else if(['eye_open','eye_left','eye_right','eye_closed'].includes(o.id)||o.special==='face'&&o.slot==='眼睛'&&!o.prefix)drop(v,o)
+  }
+  for(const [k,items] of sets){
+   if(items.every(r=>v.options.some(o=>o.prefix&&o.prefix===r.p&&o.slot==='眼睛')))continue
+   let o=v.options.find(o=>o.special==='pupil'&&o.pupil===k)
+   if(!o){
+    o=option(v,'pupil-'+k,'眼睛')
+    delete o.prefix;o.special='pupil';o.pupil=k;o.name=k
+    o.on=!v.options.some(a=>a!==o&&a.slot==='眼睛'&&a.on)&&items.some(g=>g.e.visibility!==false)
+   }
+   o.refs=items.map(g=>g.id);o.named=ids(items.map(g=>g.name))
+  }
+ }
  function solve(v){
   assertDoc(v)
   const opts=v.options,chosen=new Map(),on=new Set(),pause=new Map(),owners=new Map()
@@ -59,15 +124,25 @@ function MorphVariants(){
   for(const o of wanted)add(o)
   for(const k of v.forced||[])if(opts.some(o=>o.id===k)){on.add(k);pause.delete(k)}
   const mouths=new Map()
-  for(const [id,uses] of owners)if(uses.every(mouth))mouths.set(id,uses.some(k=>on.has(k.id))?-1:0)
-  const match=chain=>{
-   for(let i=chain.length-1;i>=0;i--){
-    const id=chain[i],uses=owners.get(id)
-    if(uses)return {id,uses,active:uses.some(o=>on.has(o.id)),shared:uses.length>1}
-   }
-   return null
+  const states=new Map()
+  for(const [id,uses] of owners){
+   const view=gates(uses,on)
+   states.set(id,view)
+   const regular=uses.filter(o=>!o.collection)
+   if(regular.length&&regular.every(mouth))mouths.set(id,view.active?-1:0)
   }
-  return {on,pause,owners,match,mouths}
+  const match=chain=>{
+   let last=null,shown=true
+   for(const id of chain){
+    const uses=owners.get(id)
+    if(!uses)continue
+    const view=states.get(id)
+    shown=shown&&(mouths.has(id)?view.collectionOn:view.active)
+    last={id,uses,active:shown&&view.active,shown,shared:view.shared}
+   }
+   return last
+  }
+  return {on,pause,owners,match,mouths,states}
  }
  function rowKey(o){return o.slot||o.lane||'@'+o.id}
  function lanes(v){
@@ -103,6 +178,7 @@ function MorphVariants(){
   v.forced=[...set]
  }
  function choose(v,o,force=false){
+  for(const k of v.options)if(k.autoFollow&&k!==o&&v.options.some(a=>a.slot===o.slot&&a.follow?.includes(k.id)))k.on=!!o.follow?.includes(k.id)
   const multi=!!v.forced?.length
   v.forced=[]
   if(multi)force=true
@@ -132,6 +208,7 @@ function MorphVariants(){
   for(const [x,y] of [[a,b],[b,a]]){
    x.blocks=x.blocks.filter(k=>k!==y.id)
    x.links=(x.links||[]).filter(k=>k!==y.id)
+   x.follow=(x.follow||[]).filter(k=>k!==y.id)
    x.needs=x.needs.filter(k=>k!==y.id)
   }
   if(type==='block')a.blocks.push(b.id)
@@ -150,7 +227,7 @@ function MorphVariants(){
    order.splice(index,0,dest)
   }
   const peers=v.options.filter(k=>k!==a&&rowKey(k)===dest)
-  if(peers.some(k=>k.links?.includes(id)||a.links?.includes(k.id)||k.needs.includes(id)||a.needs.includes(k.id)))throw Error('请先解除联动或依赖')
+  if(peers.some(k=>k.follow?.includes(id)||a.follow?.includes(k.id)||k.links?.includes(id)||a.links?.includes(k.id)||k.needs.includes(id)||a.needs.includes(k.id)))throw Error('请先解除联动或依赖')
   if(old!==dest){
    if(peers[0]&&!peers[0].slot){a.slot='';a.lane=dest}
    else{a.slot=dest;delete a.lane}
@@ -184,7 +261,7 @@ function MorphVariants(){
    const m=sol.match(r.chain)
    if(!m)continue
    mask.set(r.id,m);covered.add(r.id)
-   if((m.active||sol.mouths.has(m.id))&&!off.has(r.id))for(const id of r.chain)keep.add(id)
+   if(m.shown&&!off.has(r.id)&&!r.chain.some(id=>off.has(id)))for(const id of r.chain)keep.add(id)
   }
   return {sol,mask,covered,visible:id=>keep.has(id)&&!off.has(id)}
  }
@@ -195,10 +272,6 @@ function MorphVariants(){
   add('ofi','Ofi','服装',true,(n,r)=>branch('Ofi',n,r)||branch('Nof',n,r))
   add('def','Def','服装',false,(n,r)=>branch('Def',n,r))
   add('sau','Sau','服装',false,(n,r)=>branch('Sau',n,r)||branch('Nof',n,r)||n==='Ofi_BackHair')
-  add('eye_open','睁眼','眼睛',true,n=>['LeftEyelid','RightEyelid','LeftEyebrowDown','RightEyebrowDown'].includes(n))
-  add('eye_left','闭左眼','眼睛',false,n=>['RightEyelid','RightEyebrowDown'].includes(n))
-  add('eye_right','闭右眼','眼睛',false,n=>['LeftEyelid','LeftEyebrowDown'].includes(n))
-  add('eye_closed','闭眼','眼睛',false,()=>false)
   add('lip_none','无','嘴型',false,()=>false)
   add('lip_custom','自然','嘴型',true,n=>n==='CustomMouth')
   for(let i=1;i<=4;i++)add('line'+i,'线 '+i,'嘴型',false,n=>n==='LineMouth'+(i===1?'':i))
@@ -226,7 +299,7 @@ function MorphVariants(){
  function slotFor(name){
   if(/^face[ _-]?fx$/i.test(name))return 'FaceFX'
   if(/glasses|spectacle|goggle|眼镜|镜框/i.test(name))return '眼镜'
-  if(/eyelid|eyebrow|eyes?|pupil|blink|眼睛|眼皮|眼睑|瞳/i.test(name))return '眼睛'
+  if(/pupil|iris|虹膜|瞳/i.test(name))return '眼睛'
   if(/mouth|lips?|expression|嘴|口型|表情/i.test(name))return '嘴型'
   return '服装'
  }
@@ -241,7 +314,7 @@ function MorphVariants(){
   v.options=v.options.filter(k=>k!==o)
   if(v.forced)v.forced=v.forced.filter(k=>k!==o.id)
   for(const k of v.options){
-   for(const f of ['needs','blocks','links'])k[f]=(k[f]||[]).filter(id=>id!==o.id)
+   for(const f of ['needs','blocks','links','follow'])k[f]=(k[f]||[]).filter(id=>id!==o.id)
    if(o.prefix&&k.borrow)k.borrow=k.borrow.filter(p=>p!==o.prefix)
   }
   for(const preset of v.presets)preset.ids=preset.ids.filter(id=>id!==o.id)
@@ -263,16 +336,18 @@ function MorphVariants(){
    r.wrap=!!p&&r.name.slice(p.length+1)===parent?.name
    if(!names.has(r.name))names.set(r.name,[])
    names.get(r.name).push(r.id)
-   if(!p)continue
+   if(!p||pupil(r.name))continue
    if(!prefixes.has(p))prefixes.set(p,[])
    prefixes.get(p).push(r)
    const suffix=r.name.slice(p.length+1)
    if(r.wrap)confirmed.add(p)
-   if(/^(Ofi|Sau|Def|[A-Z])$/.test(p)&&!['L','R'].includes(p))confirmed.add(p)
+   if(/^(Ofi|Sau|Def|Nof|[A-Z])$/.test(p)&&!['L','R'].includes(p))confirmed.add(p)
    const key=(parent?.id||'root')+'/'+suffix
    if(tails.has(key)&&tails.get(key)!==p&&![p,tails.get(key)].some(x=>/^(left|right|front|back|up|down|l|r)$/i.test(x))){confirmed.add(p);confirmed.add(tails.get(key))}
    tails.set(key,p)
   }
+  scanPupils(v,groups,by)
+  if(v.source==='collection')for(const r of groups)if(!v.options.some(o=>o.prefix&&o.prefix===r.p))r.wrap=false
   // Remove only the original demonstrator's built-in non-variant controls.
   if(v.options.some(o=>o.id==='ofi'&&o.name==='Ofi')&&v.options.some(o=>o.id==='sau'&&o.name==='Sau')){
    for(const k of [...v.options])if(['plain','katana','alt','blade','guides'].includes(k.id))drop(v,k)
@@ -289,6 +364,7 @@ function MorphVariants(){
     }
    }
    for(const o of v.options){
+    if(o.collection||o.special)continue
     if(matching.has(o.name))o.prefix=o.name
     const named=[],borrow=[]
     for(const id of o.refs){
@@ -304,7 +380,7 @@ function MorphVariants(){
    v.prefixVersion=1
   }
   for(const o of [...v.options]){
-   if(o.special||/^(眼|眼睛|表情|嘴|口型|嘴型|眼镜|FaceFX)$/.test(o.slot))continue
+   if(o.collection||o.special||/^(眼|眼睛|表情|嘴|口型|嘴型|眼镜|FaceFX)$/.test(o.slot))continue
    if(!o.prefix){
     const found=ids(o.refs.map(id=>by.get(id)?.p).filter(Boolean))
     if(found.length===1&&!v.options.some(k=>k.prefix===found[0])&&o.refs.every(id=>by.get(id)?.p===found[0])){
@@ -314,6 +390,22 @@ function MorphVariants(){
     }
    }
    if(o.named)o.named=o.named.filter(n=>!!prefix(n))
+  }
+  // Migrate the former shared tail to a real, linked prefix once.
+  if(!v.nofSplit&&prefixes.has('Nof')&&v.source!=='collection'){
+   const users=v.options.filter(o=>o.borrow?.includes('Nof'))
+   if(users.length){
+    let n=v.options.find(o=>o.prefix==='Nof')
+    if(!n){n=option(v,'Nof','');n.lane='@Nof'}
+    for(const o of users){
+     o.borrow=o.borrow.filter(p=>p!=='Nof')
+     o.refs=o.refs.filter(id=>by.get(id)?.p!=='Nof')
+     o.follow=ids([...(o.follow||[]),n.id])
+    }
+    n.on=users.some(o=>o.on)
+    n.autoFollow=true
+   }
+   v.nofSplit=true
   }
   const explicit=new Map(),aliases=new Set()
   for(const o of v.options){
@@ -330,15 +422,16 @@ function MorphVariants(){
    if(o.prefix!==p)confirmed.add(p)
   }
   for(const [p,list] of prefixes){
-   if(explicit.has(p)||aliases.has(p)||list.every(r=>oldNames.has(r.name)))continue
-   if(!confirmed.has(p)&&!list.some(r=>formerly.has(r.id)))continue
+   if(v.source==='collection'||explicit.has(p)||aliases.has(p)||list.every(r=>oldNames.has(r.name)))continue
+   if(!confirmed.has(p)&&!list.some(r=>formerly.has(r.id))&&!(v.source==='prefix'&&list.length>1&&!/^(left|right|front|back|up|down|l|r)$/i.test(p)))continue
    // A single prefix can describe many different branch names.
    const sample=list.find(r=>formerly.has(r.id))||list[0],previous=formerly.get(sample.id)
    let o
    if(previous&&!prefixes.has(previous.prefix)&&previous.refs.every(id=>!by.get(id)?.p||by.get(id)?.p===p||previous.named?.includes(by.get(id).name)||previous.borrow?.includes(by.get(id).p))){
     explicit.delete(previous.prefix);rekey(v,previous,p);o=previous
    }else{
-    const slot=previous?.slot??slotFor(sample.name.slice(p.length+1))
+    const nested=list.some(r=>r.chain.slice(0,-1).some(id=>{const a=by.get(id)?.p;return a&&a!==p&&(confirmed.has(a)||explicit.has(a))}))
+    const slot=previous?.slot??(nested?'':slotFor(sample.name.slice(p.length+1)))
     o=option(v,p,slot)
     o.on=!v.options.some(k=>k!==o&&k.on&&k.slot===slot)&&list.some(r=>r.e?.visibility!==false)
    }
@@ -364,7 +457,7 @@ function MorphVariants(){
    delete o.prefix;o.name=label;o.special=key;o.lane='@'+key
    o.named=ids(matched.map(r=>r.name));o.on=matched.some(r=>r.e?.visibility!==false)
   }
-  for(const [slot,pattern] of [['眼睛',/^(?:eyes?|眼睛|眼)(?:[ _-]?\d+)?$/i],['嘴型',/^(?:(?:line|open|custom)?mouth|expression|表情|嘴型|嘴)(?:[ _-]?\d+)?$/i],['眼镜',/^(?:glasses|glasscycle|glassrdrop|眼镜)(?:[ _-]?\d+)?$/i]]){
+  for(const [slot,pattern] of [['嘴型',/^(?:(?:line|open|custom)?mouth|expression|表情|嘴型|嘴)(?:[ _-]?\d+)?$/i],['眼镜',/^(?:glasses|glasscycle|glassrdrop|眼镜)(?:[ _-]?\d+)?$/i]]){
    const candidates=groups.filter(r=>pattern.test(r.name)&&!explicit.has(r.p)&&!knownNames.has(r.name))
    for(const r of candidates){
     if(groups.some(g=>g!==r&&g.chain.includes(r.id)&&(pattern.test(g.name)||explicit.has(g.p)||knownNames.has(g.name))))continue
@@ -392,7 +485,7 @@ function MorphVariants(){
   }
   for(const o of v.options){
    if(o.special==='facefx'){o.refs=faceFX.filter(g=>g.name===o.name).map(g=>g.id);continue}
-   if(o.legacy)continue
+   if(o.legacy||o.collection||o.special==='pupil')continue
    o.refs=ids([...(o.prefix?branches(o.prefix):[]),...(o.borrow||[]).flatMap(branches),...(o.named||[]).flatMap(n=>names.get(n)||[])])
   }
   fix(v)
@@ -427,7 +520,7 @@ function MorphVariants(){
    if(r.e?.visibility===false){
     if(!r.chain.some(id=>id!==r.id&&closed.has(id)))hidden.push([r.id,m])
    }else if(!r.group&&!r.chain.some(id=>closed.has(id))){
-    for(const o of m.uses)live.add(o.id)
+    for(const k of r.chain)for(const o of sol.owners.get(k)||[])live.add(o.id)
    }
   }
   const occupied=new Set()
@@ -445,11 +538,12 @@ function MorphVariants(){
  function fromModel(m){
   const rows=catalog(m)
   let v=m.morph_variants?copy(m.morph_variants):fresh()
-  if(!v.options?.length&&['Ofi_UpBody','Sau_UpBody','Def_UpBody','Nof_Tail','GlassCycle','CustomMouth'].every(n=>rows.some(r=>r.group&&r.name===n)))v=mio(rows)
+  if(m.morph_variants)v.source??='prefix'
+  if(v.source!=='collection'&&!v.options?.length&&['Ofi_UpBody','Sau_UpBody','Def_UpBody','Nof_Tail','GlassCycle','CustomMouth'].every(n=>rows.some(r=>r.group&&r.name===n)))v=mio(rows)
   scan(assertDoc(v),rows)
   return m.morph_variants?v:initialVisibility(v,rows)
  }
- return {initialVisibility,spreadOffsets,mouth,overlay,move,connect,lanes,rowKey,conflicts,enforce,prefix,clean,slotFor,option,drop,rekey,scan,fromModel,fresh,copy,ids,solve,fix,choose,catalog,mio,snapshot,assertDoc,page}
+ return {importCollections,initialVisibility,spreadOffsets,mouth,overlay,move,connect,lanes,rowKey,conflicts,enforce,prefix,clean,slotFor,option,drop,rekey,scan,fromModel,fresh,copy,ids,solve,fix,choose,catalog,mio,snapshot,assertDoc,page}
 }
 
 function mountVariants(host,V,api){
@@ -482,19 +576,57 @@ function mountVariants(host,V,api){
   d.showModal()
   return {body,submit:r=>btn(r,ok,confirm).className='mv-primary',d}
  }
+ function collectionIcon(node){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+  svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true')
+  svg.classList.add('mv-collection-icon')
+  const path=document.createElementNS(svg.namespaceURI,'path')
+  path.setAttribute('d','M3 6h7l2 2h9v12H3z M6 3h6l2 2h5')
+  svg.append(path);node.prepend(svg)
+ }
+ function setsDialog(){
+  const sets=api.collections()
+  const fields=[]
+  const {body,submit,d}=popup('导入集合','导入',()=>{
+   const chosen=fields.filter(x=>x.check.checked).map(x=>x.c.uuid)
+   if(!chosen.length)throw Error('请选择集合')
+   api.importSets(chosen)
+  })
+  const list=el('div',body,null,'mv-sets')
+  if(!sets.length)text(list,'此模型没有集合')
+  for(const c of sets){
+   const label=el('label',list),check=el('input',label)
+   check.type='checkbox';check.value=c.uuid;check.disabled=!c.count
+   const name=el('span',label,c.name)
+   collectionIcon(name)
+   el('small',label,(c.existing?'更新 · ':'')+c.count+' 组')
+   fields.push({check,c})
+  }
+  const foot=row(d)
+  const all=btn(foot,'全选',()=>{const on=fields.some(f=>!f.check.disabled&&!f.check.checked);for(const {check} of fields)check.checked=on&&!check.disabled;all.textContent=on?'全不选':'全选'})
+  const cancel=btn(foot,'取消',()=>d.close());cancel.style.marginLeft='auto'
+  submit(foot)
+  if(!sets.some(c=>c.count))foot.lastElementChild.disabled=true
+ }
+ function collectionButton(r){
+  if(!api.collections)return
+  const b=btn(r,'',setsDialog,'导入集合')
+  b.className='mv-icon mv-import';b.setAttribute('aria-label','导入集合');collectionIcon(b)
+ }
  function edit(o=null,rename=false,branch=null){
   const groups=o?null:api.selection()
   if(!o&&!groups.some(g=>g.direct))throw Error('请选择含直属方块的组')
-  const title=rename?'修改前缀':o?'复制 '+o.name:'新建差分'
+  const title=rename?(o.collection?'修改集合标签':'修改前缀'):o?'复制 '+o.name:'新建差分'
   sub='';render()
   const {body,submit,d}=popup(title,rename?'修改':o?'复制':'新建',()=>{
-   const value=V.clean(field.value)
+   const value=o?.collection?field.value.trim():V.clean(field.value)
+   if(!value)throw Error('请输入名称')
    const id=rename?(api.rename(o.id,value),o.id):o?api.duplicate(o.id,value,branch):api.create(groups,value)
    const active=api.get().options.find(k=>k.id===id)
    if(active){section=active.slot;managed=id;render()}
   })
   d.classList.add('mv-compact')
-  const r=row(body),field=input(r,rename?o.prefix||o.name:'','前缀')
+  const r=row(body),field=input(r,rename?o.prefix||o.name:'',o?.collection?'集合标签':'前缀')
   field.autocomplete='off'
   if(!rename){
    const values=api.get().options.filter(k=>k.prefix&&(!o||o.id!==k.id&&k.slot===o.slot)&&(!branch||!branch.used.includes(k.prefix)))
@@ -570,7 +702,13 @@ function mountVariants(host,V,api){
   const sh=editor?[...sol.owners].filter(([id,os])=>os.length>1&&os.some(k=>sol.on.has(k.id)&&V.rowKey(k)===section)):[]
   const specialScroll=box.querySelector('.mv-special')?.scrollLeft||0
   box.replaceChildren()
-  if(!o){if(editor)btn(row(box),'＋ 新建差分',()=>edit()).className='mv-grow';return}
+  if(api.initialize&&!v.source){
+   const r=row(box)
+   btn(r,'前缀',api.initialize,'按前缀建立').className='mv-grow'
+   const b=btn(r,'集合',setsDialog,'按集合建立');b.className='mv-grow';collectionIcon(b)
+   return
+  }
+  if(!o){if(editor){const r=row(box);btn(r,'＋ 新建差分',()=>edit()).className='mv-grow';collectionButton(r)}return}
   if(api.shared?.()){btn(row(box),'结束共用编辑',()=>api.unlock('')).className='mv-primary mv-grow';return}
   if(sub==='pair'){
    const [a,b]=pair.map(id=>opts.find(o=>o.id===id))
@@ -597,7 +735,7 @@ function mountVariants(host,V,api){
    }else if(sub==='presets')presets(v,scope)
    else{
     const actions=row(box)
-    if(o.refs.length)btn(actions,'复制',()=>edit(o))
+    if(o.refs.length&&!o.collection)btn(actions,'复制',()=>edit(o))
     btn(actions,'改名',()=>edit(o,true))
     btn(actions,'规则',()=>rules(o))
     btn(actions,'删除',()=>{
@@ -627,7 +765,7 @@ function mountVariants(host,V,api){
    api.set(t,'',true)
   }
   const marks=new Map(),edges=new Map(opts.map(k=>[k.id,new Set()]))
-  for(const a of opts)for(const b of a.links||[])if(edges.has(b)){edges.get(a.id).add(b);edges.get(b).add(a.id)}
+  for(const a of opts)for(const b of [...a.links||[],...a.follow||[]])if(edges.has(b)){edges.get(a.id).add(b);edges.get(b).add(a.id)}
   const colors=['#f3bd32','#47c897','#ff646b','#b292ff','#70bde2','#ed8d38']
   let groupNo=0
   for(const id of [...edges.keys()].sort()){
@@ -644,6 +782,7 @@ function mountVariants(host,V,api){
     if(performance.now()<bypass)return
     if(e.shiftKey)pick(k,true,true);else if(fn)fn();else pick(k)
    },sol.pause.get(k.id)||k.name),sol.on.has(k.id))
+   if(k.collection){collectionIcon(b);b.classList.add('mv-set-tag')}
    b.dataset.mvPick=k.id;b.setAttribute('aria-label',k.name)
    if(marks.has(k.id)){
     b.style.setProperty('--mv-link',marks.get(k.id));b.classList.add('mv-linked')
@@ -678,11 +817,11 @@ function mountVariants(host,V,api){
      const eye=key.startsWith('眼')&&key!=='眼镜',blank=!eye&&members.find(k=>!k.refs.length&&/^(无|空白)$/.test(k.name))
      const sequence=eye?members:[blank||null,...members.filter(k=>k!==blank)]
      let n=sequence.findIndex(k=>k&&sol.on.has(k.id))
-     if(n<0)n=0
+     if(n<0&&!eye)n=0
      const value=sequence[n],togglePicker=()=>{picker=picker===key?null:key;render()}
      el('span',list,eye?'眼':key==='眼镜'?'镜':key==='FaceFX'?'FaceFX':'嘴','mv-label')
      const step=(delta,e)=>{
-      const item=sequence[(n+delta+sequence.length)%sequence.length]
+      const item=sequence[((n<0&&delta<0?0:n)+delta+sequence.length)%sequence.length]
       if(item)pick(item,true,e.shiftKey);else clearExpression(key)
      }
      btn(list,'‹',e=>step(-1,e),'上一个').className='mv-step'
@@ -720,6 +859,7 @@ function mountVariants(host,V,api){
    const actions=row(box);box.prepend(actions);actions.classList.add('mv-strip');first=actions
   }
   if(editor){
+   collectionButton(first)
    btn(first,'＋',()=>edit(),'新建差分').className='mv-icon'
    btn(first,'⋯',()=>menu(o),'管理 '+o.name).className='mv-icon'
   }else if(v.presets.length){
@@ -868,7 +1008,7 @@ function createVariant(t,rows,raw){
 function renameVariant(t,id,raw){
  const v=V.copy(t.v),o=v.options.find(o=>o.id===id)
  if(!o)throw Error('差分已变动')
- const p=raw===null?'':V.clean(raw)
+ const p=raw===null?'':o.collection?raw.trim():V.clean(raw)
  if(!o.prefix){
   if(p)o.name=p
   else V.drop(v,o)
@@ -905,7 +1045,7 @@ function copyPlan(t,o,allShared){
  for(const k of selected){
   const r=ts.byId.get(k)
   if(!r?.group)throw Error('这款含旧版单块或失联绑定，请先在修改中重新选组')
-  if(!allShared&&owners.get(k)?.length>1)reused.push(k)
+  if(!allShared&&t.snap.sol.states.get(k)?.shared)reused.push(k)
   else copyIds.add(k)
  }
  function plan(g){
@@ -951,7 +1091,7 @@ function copyVariant(t,id,raw,branch=null){
  let a=v.options.find(o=>o.prefix===name)
  if(!a){
   a=V.option(v,name,src.slot)
-  if(!branch){a.needs=src.needs.slice();a.blocks=src.blocks.slice();a.links=src.links?.slice()||[]}
+  if(!branch){a.needs=src.needs.slice();a.blocks=src.blocks.slice();a.links=src.links?.slice()||[];a.follow=src.follow?.slice()||[]}
   if(!a.slot)a.lane=src.lane||'@'+src.id
   if(src.page)a.page=src.page
   if(!branch)for(const o of v.options)if(o.blocks.includes(id)&&!a.blocks.includes(o.id))a.blocks.push(o.id)
@@ -1360,11 +1500,8 @@ function selection(){
 function discover(t,force=false){
  const ts=tree(t,force)
  if(t.indexed!==ts){
-  const initial=!t.v.options.length&&(t.firstView||!t.snap)&&!Project.only_hidden_elements
-  if(!t.v.options.length&&['Ofi_UpBody','Sau_UpBody','Def_UpBody','Nof_Tail','GlassCycle','CustomMouth'].every(n=>ts.groups.some(g=>g.name===n)))t.v=V.mio(ts.all)
-  V.scan(t.v,ts.groups)
-  if(initial&&t.v.options.length)V.initialVisibility(t.v,ts.all)
-  t.firstView=false
+  if(t.v.source)V.scan(t.v,ts.groups)
+  else for(const r of ts.groups){r.wrap=false;r.p=''}
   ts.wrapped=ts.groups.filter(r=>r.wrap)
   ts.sets=new Map()
   for(const r of ts.wrapped){
@@ -1428,6 +1565,7 @@ function indexScope(t,ts,sol){
    buckets.set(r.id,m)
   }
   if(!m)continue
+  if(m.id===r.id)m.parent=byId.get(r.parent?.id)
   m.rows.push(r);byId.set(r.id,m);coverage.add(r.id)
  }
  t.groups=new Set([...buckets.keys()].filter(k=>ts.byId.get(k)?.group))
@@ -1435,7 +1573,8 @@ function indexScope(t,ts,sol){
  t.legacy=[...buckets.keys()].filter(k=>ts.byId.get(k)?.group===false).length
  const parents=new Set()
  for(const id of buckets.keys())for(const k of ts.byId.get(id)?.chain||[])if(!coverage.has(k))parents.add(k)
- return t.scope={ts,buckets,mask:byId,covered:coverage,parents,off}
+ const ordered=ts.all.filter(r=>buckets.has(r.id)).map(r=>buckets.get(r.id))
+ return t.scope={ts,ordered,buckets,mask:byId,covered:coverage,parents,off}
 }
 // BB records isolate_selection separately from normal eye edits. Its native
 // list skips locked items (including our read-only expressions) and variants
@@ -1456,10 +1595,10 @@ function nativeVisibility(t,a,entry,undo){
  // Switching outfits does not add an undo step. Replay the original eye
  // edits even if their branch is currently closed.
  const history=entry&&t.visibilityEdits.get(entry)
- const before={off:t.v.off,isolate:t.isolate}
+ const before={off:t.v.off,isolate:t.isolate,extra:t.v.hiddenCompanions}
  if(history){
   const view=history[undo?'before':'after']
-  t.v.off=view.off;t.isolate=view.isolate
+  t.v.off=view.off;t.isolate=view.isolate;t.v.hiddenCompanions=view.extra
  }else if(a.isolate_selection){
   t.isolate=isolation(t,Project.only_hidden_elements)
  }else{
@@ -1474,8 +1613,28 @@ function nativeVisibility(t,a,entry,undo){
    if(!r||r.e!==e||r.parent?.e!==(e.parent instanceof Group?e.parent:undefined)||r.group&&r.name!==e.name)return false
    if((sc.mask.has(id)||sc.parents.has(id))&&e.visibility!==t.snap.current(id))changes.set(id,r)
   }
-  if(!changes.size)return false
+  // BB skips plugin-locked visible geometry during Ctrl+A. Extend only
+  // the visibility edit, keeping these cubes out of the actual selection.
+  const touched=new Set(elements.map(e=>e.uuid))
+  const extra=t.v.hiddenCompanions
+  const restore=extra&&extra.trigger.length===touched.size&&extra.trigger.every(id=>touched.has(id))&&elements.every(e=>e.visibility)
+  const hide=typeof Cube!=='undefined'&&elements.length>0&&elements.every(e=>e instanceof Cube&&e.selected&&!e.visibility)&&
+   Cube.all.every(e=>touched.has(e.uuid)||!e.visibility||!allowed(t,e))
+  if(!changes.size&&!restore&&!hide)return false
   const off=new Set(t.v.off)
+  if(restore){
+   for(const id of extra.ids)off.delete(id)
+   delete t.v.hiddenCompanions
+  }else if(hide){
+   const ids=[]
+   for(const e of Cube.all){
+    const id=e.uuid,r=t.tree.byId.get(id)
+    if(!e.visibility||!e.locked||!sc.mask.has(id)||!t.snap.current(id)||t.v.base[id]?.[1])continue
+    if(r.chain.some(k=>t.v.base[k]?.[1]||!sc.mask.has(k)&&t.tree.byId.get(k)?.e.locked))continue
+    ids.push(id);off.add(id)
+   }
+   if(ids.length)t.v.hiddenCompanions={trigger:[...touched],ids}
+  }
   let isolate=t.isolate
   for(const [id,r] of changes){
    if(sc.mask.has(id)&&!t.snap.visible(id))continue
@@ -1490,7 +1649,7 @@ function nativeVisibility(t,a,entry,undo){
   }
   t.isolate=isolate;t.v.off=[...off]
  }
- if(entry&&!history)t.visibilityEdits.set(entry,{before,after:{off:t.v.off,isolate:t.isolate}})
+ if(entry&&!history)t.visibilityEdits.set(entry,{before,after:{off:t.v.off,isolate:t.isolate,extra:t.v.hiddenCompanions}})
  sc.off=new Set(t.v.off)
  apply(t,false,true)
  return true
@@ -1501,37 +1660,28 @@ function apply(t,rebuild=false,refresh=false){
  try{
   const ts=discover(t),sol=V.solve(t.v)
   const sc=rebuild||t.scope?.ts!==ts?indexScope(t,ts,sol):t.scope
-  const {mask,buckets,covered,off}=sc,keep=new Set(),dirty=new Set()
-  const normalKeep=t.temp.size||t.spread?new Set():keep
-  for(const m of buckets.values()){
-   m.uses=sol.owners.get(m.source||m.id)
-   const r=ts.byId.get(m.id)
-   m.normal=m.uses.some(o=>sol.on.has(o.id))
-   m.active=m.normal
-   if(!r)continue
-   if(t.spread){
-    if(m.normal)for(const id of r.chain)normalKeep.add(id)
-    m.active=true
-   }else if(t.temp.size){
-    if(m.normal)for(const id of r.chain)normalKeep.add(id)
-    for(const id of r.chain){
-     const ancestor=ts.byId.get(id)
-     if(!ancestor?.wrap||!t.temp.has(ancestor.parent.id))continue
-     if(t.temp.get(ancestor.parent.id)!==id){m.active=false;break}
-     if(m.id===id)m.active=true
-    }
-    if(sol.mouths.has(m.id))sol.mouths.set(m.id,m.active?-1:0)
-   }
-   if(m.active)for(const id of r.chain)keep.add(id)
+  const {mask,ordered,covered,off}=sc,dirty=new Set()
+  // Evaluate bindings in outliner order. A nested switch never reopens
+  // its parent, even during a local preview or a Shift overlay.
+  for(const m of ordered){
+   const id=m.source||m.id,view=sol.states.get(id),r=ts.byId.get(m.id)
+   m.uses=sol.owners.get(id);m.shared=view.shared
+   const mouth=sol.mouths.has(id)
+   m.normalShown=(!m.parent||m.parent.normalShown)&&(mouth?view.collectionOn:view.active)
+   m.normal=m.normalShown&&view.active
+   let picked=view.active
+   if(r.wrap&&t.temp.has(r.parent.id))picked=view.collectionOn&&t.temp.get(r.parent.id)===m.id
+   m.shown=!!t.spread||(!m.parent||m.parent.shown)&&(mouth?view.collectionOn:picked)
+   m.active=!!t.spread||m.shown&&picked
+   if(mouth&&m.id===id)sol.mouths.set(id,!t.spread&&m.active?-1:0)
   }
-  if(t.spread)for(const id of sol.mouths.keys())sol.mouths.set(id,0)
   if(!t.spread)dropSpread(t)
   updateMouthPose(t,ts,sol)
   placeSpread(t,ts,sc,sol)
   const shownIn=(id,normal=false)=>{
    const m=mask.get(id)
-   if(m&&sol.mouths.has(m.id))return (t.v.base[id]?.[0]??ts.byId.get(id)?.e.visibility!==false)
-   return !!(normal?normalKeep.has(id)||m?.normal:keep.has(id)||m?.active)
+   if(!m||!(normal?m.normalShown:m.shown))return false
+   return !sol.mouths.has(m.source||m.id)||(t.v.base[id]?.[0]??ts.byId.get(id)?.e.visibility!==false)
   }
   const visible=id=>shownIn(id)
   // Keep the outliner and editing locks tied to the branch. Hiding an
@@ -1571,13 +1721,10 @@ function apply(t,rebuild=false,refresh=false){
    }
    for(const id of Object.keys(t.v.base))if(!covered.has(id)&&ts.byId.has(id))delete t.v.base[id]
   }
-  for(const m of buckets.values()){
-   const editable=t.unlock?unlocked.has(m.id):!m.shared
-   if(refresh||!sc.ready||editable!==m.editable||m.active!==m.was)dirty.add(m)
-   m.editable=editable;m.was=m.active
-  }
-  if(sc.ready){
-   for(const set of [keep,sc.keep])for(const id of set)if(keep.has(id)!==sc.keep.has(id)&&mask.has(id))dirty.add(mask.get(id))
+  for(const m of ordered){
+   const editable=t.unlock?unlocked.has(m.id):!m.shared&&(!m.parent||m.parent.editable)
+   if(refresh||!sc.ready||editable!==m.editable||m.active!==m.was||m.shown!==m.wasShown)dirty.add(m)
+   m.editable=editable;m.was=m.active;m.wasShown=m.shown
   }
   for(const m of dirty)for(const r of m.rows){
    const {id,e,group}=r
@@ -1587,7 +1734,7 @@ function apply(t,rebuild=false,refresh=false){
    sync(e,shown,locked,(!sc.ready||refresh)&&e.mesh&&e.mesh.visible!==shown)
    if(!group){if(!locked)t.write.add(id);else t.write.delete(id)}
   }
-  sc.keep=keep;sc.ready=true
+  sc.ready=true
   outline?.sync(t,rebuild)
   if(t.v.options.length&&prune(t)&&typeof updateSelection==='function')updateSelection()
   if(Outliner.syncNodeDomState){for(const e of changed)if(document.getElementById(e.uuid))Outliner.syncNodeDomState(e)}
@@ -1639,6 +1786,24 @@ function change(v,msg,nav=false,create=null,existing=[]){
  }
  Project.saved=false;render();note(msg)
 }
+function availableSets(t){
+ const ts=tree(t)
+ return (Project.collections||[]).map(c=>{
+  const children=c.children.map(k=>typeof k==='string'?k:k.uuid).filter(id=>ts.byId.get(id)?.group)
+  return {uuid:c.uuid,name:c.name,children,count:children.length,existing:t.v.options.some(o=>o.collection===c.uuid)}
+ })
+}
+function establish(t,selection){
+ if(t!==state())return
+ const ts=tree(t),first=!t.v.source
+ let v=V.copy(t.v)
+ if(first&&!selection&&['Ofi_UpBody','Sau_UpBody','Def_UpBody','Nof_Tail','GlassCycle','CustomMouth'].every(n=>ts.groups.some(g=>g.name===n)))v=V.mio(ts.all)
+ if(first)v.source=selection?'collection':'prefix'
+ if(selection)V.importCollections(v,availableSets(t).filter(c=>selection.includes(c.uuid)),ts.all)
+ V.scan(v,ts.groups)
+ if(first)V.initialVisibility(v,ts.all)
+ change(v,'')
+}
 function render(){
  if(!container)return
  const t=state()
@@ -1657,6 +1822,7 @@ function render(){
  if(!t||t.readonly){container.textContent=t?'此配置版本无法编辑，保留原数据':'打开模型后可创建差分';return}
  ui=mountVariants(container,V,{
   get:()=>t.v,set:change,note,selection,
+  initialize:()=>establish(t),collections:()=>availableSets(t),importSets:ids=>establish(t,ids),
   rows:()=>tree(t).groups,
   create:(groups,name)=>createVariant(t,groups,name),
   duplicate:(o,name,branch)=>copyVariant(t,o,name,branch),
@@ -1671,7 +1837,7 @@ function save({model}){
  const t=state();if(!t)return
  if(!t.readonly&&!modeSwitch&&(!t.tree||t.tree.ng!==Group.all.length||t.tree.nc!==Cube.all.length||t.tree.groups.some(r=>r.name!==r.e.name||r.parent?.e!==(r.e.parent instanceof Group?r.e.parent:undefined)))){t.tree=null;apply(t,true);render()}
  if(t.readonly){model.morph_variants=t.raw;return}
- if(!t.v.options.length){delete model.morph_variants;return}
+ if(!t.v.source&&!t.v.options.length){delete model.morph_variants;return}
  model.morph_variants=V.copy(t.v)
  function clean(g){
   const b=t.v.base[g.uuid]
@@ -1687,8 +1853,8 @@ function save({model}){
 }
 function loaded({model}){
  if(!Project)return
- const t=state();dropSpread(t);t.spread=false;t.tree=null;t.temp.clear();t.isolate=null;t.firstView=true
- try{t.v=model.morph_variants?V.assertDoc(V.copy(model.morph_variants)):V.fresh();t.readonly=false;apply(t,true)}
+ const t=state();dropSpread(t);t.spread=false;t.tree=null;t.temp.clear();t.isolate=null
+ try{t.v=model.morph_variants?V.assertDoc(V.copy(model.morph_variants)):V.fresh();if(model.morph_variants)t.v.source??='prefix';t.readonly=false;apply(t,true)}
  catch(err){t.raw=model.morph_variants;t.readonly=true;outline?.sync(null);note(err.message)}
  render()
 }
@@ -1757,7 +1923,12 @@ function protect(){
   const owners=e=>{
    const m=t.snap.mask.get(e.uuid)
    if(!m)return ''
-   return m.uses.filter(o=>m.active&&!m.normal||t.snap.sol.on.has(o.id)).map(o=>o.id).sort().join('|')
+   const path=[]
+   for(let part=m;part;part=part.parent){
+    const key=part.uses.filter(o=>part.active&&!part.normal||t.snap.sol.on.has(o.id)).map(o=>o.id).sort().join('|')
+    if(path.at(-1)!==key)path.push(key)
+   }
+   return path.join('/')
   }
   const scope=owners(src)
   matches=matches.filter(e=>owners(e)===scope)
@@ -1843,7 +2014,7 @@ function boot(){
  }
  function open(flag){if(flag){ui?.reset();position()}container.hidden=!flag;panel.setAttribute('aria-expanded',String(flag))}
  panel.onclick=()=>{const t=state();if(t?.temp.size){resumeFilter(t);return}if(t?.unlock){t.unlock='';apply(t);render()}else open(container.hidden)}
- panel.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();if(state()?.temp.size||state()?.spread)return;try{ui?.edit()}catch(err){note(err.message)}}
+ panel.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();if(state()?.temp.size||state()?.spread)return;if(!state()?.v.source){open(true);return}try{ui?.edit()}catch(err){note(err.message)}}
  const outside=e=>{if(!container.hidden&&!container.contains(e.target)&&!panel.contains(e.target)&&!document.querySelector('dialog.mv[open]'))open(false)}
  const esc=e=>{
   if(active()?.spread&&!e.target?.closest?.('input,textarea,[contenteditable=true]')&&!document.querySelector('dialog[open]')&&!Blockbench.hasFlag('renaming')){
@@ -1901,6 +2072,6 @@ function unload(){
  for(const t of states.values())restore(t,false)
  states.clear();ui?.destroy();container?.remove();container=null;panel?.remove();css?.delete()
 }
-Plugin.register('morph_variants',{title:'Morph 差分过滤器',author:'Morph',description:'同骨架换装、共用部件与绘制镜像隔离',icon:'layers',version:'0.3.5',variant:'both',min_version:'5.0.0',onload:boot,onunload:unload})
+Plugin.register('morph_variants',{title:'Morph 差分过滤器',author:'Morph',description:'同骨架换装、共用部件与绘制镜像隔离',icon:'layers',version:'0.3.6',variant:'both',min_version:'5.0.0',onload:boot,onunload:unload})
 
 })()

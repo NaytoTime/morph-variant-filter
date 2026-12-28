@@ -8,7 +8,7 @@ function MorphVariants(){
   const map=new Map()
   for(const o of v.options){
    if(!valid(o.id)||map.has(o.id)||!o.name?.trim()||typeof o.slot!=='string'||![o.refs,o.needs,o.blocks].every(a=>Array.isArray(a)&&a.every(valid)))throw Error('差分编号、名称或绑定无效')
-   if([...map.values()].some(b=>b.slot===o.slot&&b.name===o.name))throw Error('这一栏已有同名款式')
+   if([...map.values()].some(b=>b.slot===o.slot&&b.name===o.name&&(!o.collection&&!b.collection||o.collection&&b.collection===o.collection)))throw Error('这一栏已有同名款式')
    map.set(o.id,o)
   }
   const done=new Set(),seen=new Set()
@@ -29,6 +29,71 @@ function MorphVariants(){
   return v
  }
  const mouth=o=>/^(嘴|口型|嘴型|表情|FaceFX)$/.test(o.slot)
+ // A collection and a prefix may cover the same group. The collection
+ // gates the prefix, while owners in the same family share that branch.
+ function gates(uses,on){
+  let ordinary=false,ordinaryOn=false,collection=false,collectionOn=false
+  for(const o of uses){
+   if(o.collection){collection=true;if(on.has(o.id))collectionOn=true}
+   else{ordinary=true;if(on.has(o.id))ordinaryOn=true}
+  }
+  return {active:(!ordinary||ordinaryOn)&&(!collection||collectionOn),collectionOn:!collection||collectionOn,
+   shared:uses.filter(o=>!o.collection).length>1||uses.filter(o=>o.collection).length>1}
+ }
+ function importCollections(v,sets,rows){
+  const by=new Map(rows.map(r=>[r.id,r])),added=[]
+  for(const c of sets){
+   if(!c.uuid||!c.name?.trim())continue
+   const all=new Set(c.children.map(x=>typeof x==='string'?x:x.uuid).filter(id=>by.get(id)?.group))
+   const refs=[...all].filter(id=>!by.get(id).chain.slice(0,-1).some(k=>all.has(k)))
+   if(!refs.length)continue
+   let o=v.options.find(o=>o.collection===c.uuid)
+   if(!o){
+    o=option(v,'set-'+c.uuid,'')
+    delete o.prefix;o.collection=c.uuid;o.name=c.name.trim()
+    o.lane='@set-'+o.id
+    o.on=rows.some(r=>!r.group&&r.e?.visibility!==false&&r.chain.some(id=>refs.includes(id)))
+   }
+   o.refs=refs
+   added.push(o)
+  }
+  if(!added.length)throw Error('请选择包含组的集合')
+  return added
+ }
+ function pupil(name){
+  const s=String(name||'').replace(/left|right|左|右/gi,'')
+  const result=/^(.*?)(?:pupil|iris|瞳孔|瞳|虹膜)(.*)$/i.exec(s)
+  if(!result)return ''
+  return (result[1]+' '+result[2]).replace(/[_ -]+/g,' ').trim()||'默认'
+ }
+ function scanPupils(v,groups,by){
+  const sets=new Map()
+  for(const g of groups){
+   const key=pupil(g.name)
+   const parent=by.get(g.chain.at(-2))
+   const variantParent=parent&&pupil(parent.name)
+   if(!key&&!variantParent)continue
+   if(key&&groups.some(r=>r.chain.at(-2)===g.id&&pupil(r.name)))continue
+   if(!key&&(!g.wrap||variantParent!=='默认'))continue
+   const k=key||g.p
+   if(!sets.has(k))sets.set(k,[])
+   sets.get(k).push(g)
+  }
+  for(const o of [...v.options]){
+   if(o.special==='pupil'&&!sets.has(o.pupil))drop(v,o)
+   else if(['eye_open','eye_left','eye_right','eye_closed'].includes(o.id)||o.special==='face'&&o.slot==='眼睛'&&!o.prefix)drop(v,o)
+  }
+  for(const [k,items] of sets){
+   if(items.every(r=>v.options.some(o=>o.prefix&&o.prefix===r.p&&o.slot==='眼睛')))continue
+   let o=v.options.find(o=>o.special==='pupil'&&o.pupil===k)
+   if(!o){
+    o=option(v,'pupil-'+k,'眼睛')
+    delete o.prefix;o.special='pupil';o.pupil=k;o.name=k
+    o.on=!v.options.some(a=>a!==o&&a.slot==='眼睛'&&a.on)&&items.some(g=>g.e.visibility!==false)
+   }
+   o.refs=items.map(g=>g.id);o.named=ids(items.map(g=>g.name))
+  }
+ }
  function solve(v){
   assertDoc(v)
   const opts=v.options,chosen=new Map(),on=new Set(),pause=new Map(),owners=new Map()
@@ -56,15 +121,25 @@ function MorphVariants(){
   for(const o of wanted)add(o)
   for(const k of v.forced||[])if(opts.some(o=>o.id===k)){on.add(k);pause.delete(k)}
   const mouths=new Map()
-  for(const [id,uses] of owners)if(uses.every(mouth))mouths.set(id,uses.some(k=>on.has(k.id))?-1:0)
-  const match=chain=>{
-   for(let i=chain.length-1;i>=0;i--){
-    const id=chain[i],uses=owners.get(id)
-    if(uses)return {id,uses,active:uses.some(o=>on.has(o.id)),shared:uses.length>1}
-   }
-   return null
+  const states=new Map()
+  for(const [id,uses] of owners){
+   const view=gates(uses,on)
+   states.set(id,view)
+   const regular=uses.filter(o=>!o.collection)
+   if(regular.length&&regular.every(mouth))mouths.set(id,view.active?-1:0)
   }
-  return {on,pause,owners,match,mouths}
+  const match=chain=>{
+   let last=null,shown=true
+   for(const id of chain){
+    const uses=owners.get(id)
+    if(!uses)continue
+    const view=states.get(id)
+    shown=shown&&(mouths.has(id)?view.collectionOn:view.active)
+    last={id,uses,active:shown&&view.active,shown,shared:view.shared}
+   }
+   return last
+  }
+  return {on,pause,owners,match,mouths,states}
  }
  function rowKey(o){return o.slot||o.lane||'@'+o.id}
  function lanes(v){
@@ -100,6 +175,7 @@ function MorphVariants(){
   v.forced=[...set]
  }
  function choose(v,o,force=false){
+  for(const k of v.options)if(k.autoFollow&&k!==o&&v.options.some(a=>a.slot===o.slot&&a.follow?.includes(k.id)))k.on=!!o.follow?.includes(k.id)
   const multi=!!v.forced?.length
   v.forced=[]
   if(multi)force=true
@@ -129,6 +205,7 @@ function MorphVariants(){
   for(const [x,y] of [[a,b],[b,a]]){
    x.blocks=x.blocks.filter(k=>k!==y.id)
    x.links=(x.links||[]).filter(k=>k!==y.id)
+   x.follow=(x.follow||[]).filter(k=>k!==y.id)
    x.needs=x.needs.filter(k=>k!==y.id)
   }
   if(type==='block')a.blocks.push(b.id)
@@ -147,7 +224,7 @@ function MorphVariants(){
    order.splice(index,0,dest)
   }
   const peers=v.options.filter(k=>k!==a&&rowKey(k)===dest)
-  if(peers.some(k=>k.links?.includes(id)||a.links?.includes(k.id)||k.needs.includes(id)||a.needs.includes(k.id)))throw Error('请先解除联动或依赖')
+  if(peers.some(k=>k.follow?.includes(id)||a.follow?.includes(k.id)||k.links?.includes(id)||a.links?.includes(k.id)||k.needs.includes(id)||a.needs.includes(k.id)))throw Error('请先解除联动或依赖')
   if(old!==dest){
    if(peers[0]&&!peers[0].slot){a.slot='';a.lane=dest}
    else{a.slot=dest;delete a.lane}
@@ -181,7 +258,7 @@ function MorphVariants(){
    const m=sol.match(r.chain)
    if(!m)continue
    mask.set(r.id,m);covered.add(r.id)
-   if((m.active||sol.mouths.has(m.id))&&!off.has(r.id))for(const id of r.chain)keep.add(id)
+   if(m.shown&&!off.has(r.id)&&!r.chain.some(id=>off.has(id)))for(const id of r.chain)keep.add(id)
   }
   return {sol,mask,covered,visible:id=>keep.has(id)&&!off.has(id)}
  }
@@ -192,10 +269,6 @@ function MorphVariants(){
   add('ofi','Ofi','服装',true,(n,r)=>branch('Ofi',n,r)||branch('Nof',n,r))
   add('def','Def','服装',false,(n,r)=>branch('Def',n,r))
   add('sau','Sau','服装',false,(n,r)=>branch('Sau',n,r)||branch('Nof',n,r)||n==='Ofi_BackHair')
-  add('eye_open','睁眼','眼睛',true,n=>['LeftEyelid','RightEyelid','LeftEyebrowDown','RightEyebrowDown'].includes(n))
-  add('eye_left','闭左眼','眼睛',false,n=>['RightEyelid','RightEyebrowDown'].includes(n))
-  add('eye_right','闭右眼','眼睛',false,n=>['LeftEyelid','LeftEyebrowDown'].includes(n))
-  add('eye_closed','闭眼','眼睛',false,()=>false)
   add('lip_none','无','嘴型',false,()=>false)
   add('lip_custom','自然','嘴型',true,n=>n==='CustomMouth')
   for(let i=1;i<=4;i++)add('line'+i,'线 '+i,'嘴型',false,n=>n==='LineMouth'+(i===1?'':i))
@@ -223,7 +296,7 @@ function MorphVariants(){
  function slotFor(name){
   if(/^face[ _-]?fx$/i.test(name))return 'FaceFX'
   if(/glasses|spectacle|goggle|眼镜|镜框/i.test(name))return '眼镜'
-  if(/eyelid|eyebrow|eyes?|pupil|blink|眼睛|眼皮|眼睑|瞳/i.test(name))return '眼睛'
+  if(/pupil|iris|虹膜|瞳/i.test(name))return '眼睛'
   if(/mouth|lips?|expression|嘴|口型|表情/i.test(name))return '嘴型'
   return '服装'
  }
@@ -238,7 +311,7 @@ function MorphVariants(){
   v.options=v.options.filter(k=>k!==o)
   if(v.forced)v.forced=v.forced.filter(k=>k!==o.id)
   for(const k of v.options){
-   for(const f of ['needs','blocks','links'])k[f]=(k[f]||[]).filter(id=>id!==o.id)
+   for(const f of ['needs','blocks','links','follow'])k[f]=(k[f]||[]).filter(id=>id!==o.id)
    if(o.prefix&&k.borrow)k.borrow=k.borrow.filter(p=>p!==o.prefix)
   }
   for(const preset of v.presets)preset.ids=preset.ids.filter(id=>id!==o.id)
@@ -260,16 +333,18 @@ function MorphVariants(){
    r.wrap=!!p&&r.name.slice(p.length+1)===parent?.name
    if(!names.has(r.name))names.set(r.name,[])
    names.get(r.name).push(r.id)
-   if(!p)continue
+   if(!p||pupil(r.name))continue
    if(!prefixes.has(p))prefixes.set(p,[])
    prefixes.get(p).push(r)
    const suffix=r.name.slice(p.length+1)
    if(r.wrap)confirmed.add(p)
-   if(/^(Ofi|Sau|Def|[A-Z])$/.test(p)&&!['L','R'].includes(p))confirmed.add(p)
+   if(/^(Ofi|Sau|Def|Nof|[A-Z])$/.test(p)&&!['L','R'].includes(p))confirmed.add(p)
    const key=(parent?.id||'root')+'/'+suffix
    if(tails.has(key)&&tails.get(key)!==p&&![p,tails.get(key)].some(x=>/^(left|right|front|back|up|down|l|r)$/i.test(x))){confirmed.add(p);confirmed.add(tails.get(key))}
    tails.set(key,p)
   }
+  scanPupils(v,groups,by)
+  if(v.source==='collection')for(const r of groups)if(!v.options.some(o=>o.prefix&&o.prefix===r.p))r.wrap=false
   // Remove only the original demonstrator's built-in non-variant controls.
   if(v.options.some(o=>o.id==='ofi'&&o.name==='Ofi')&&v.options.some(o=>o.id==='sau'&&o.name==='Sau')){
    for(const k of [...v.options])if(['plain','katana','alt','blade','guides'].includes(k.id))drop(v,k)
@@ -286,6 +361,7 @@ function MorphVariants(){
     }
    }
    for(const o of v.options){
+    if(o.collection||o.special)continue
     if(matching.has(o.name))o.prefix=o.name
     const named=[],borrow=[]
     for(const id of o.refs){
@@ -301,7 +377,7 @@ function MorphVariants(){
    v.prefixVersion=1
   }
   for(const o of [...v.options]){
-   if(o.special||/^(眼|眼睛|表情|嘴|口型|嘴型|眼镜|FaceFX)$/.test(o.slot))continue
+   if(o.collection||o.special||/^(眼|眼睛|表情|嘴|口型|嘴型|眼镜|FaceFX)$/.test(o.slot))continue
    if(!o.prefix){
     const found=ids(o.refs.map(id=>by.get(id)?.p).filter(Boolean))
     if(found.length===1&&!v.options.some(k=>k.prefix===found[0])&&o.refs.every(id=>by.get(id)?.p===found[0])){
@@ -311,6 +387,22 @@ function MorphVariants(){
     }
    }
    if(o.named)o.named=o.named.filter(n=>!!prefix(n))
+  }
+  // Migrate the former shared tail to a real, linked prefix once.
+  if(!v.nofSplit&&prefixes.has('Nof')&&v.source!=='collection'){
+   const users=v.options.filter(o=>o.borrow?.includes('Nof'))
+   if(users.length){
+    let n=v.options.find(o=>o.prefix==='Nof')
+    if(!n){n=option(v,'Nof','');n.lane='@Nof'}
+    for(const o of users){
+     o.borrow=o.borrow.filter(p=>p!=='Nof')
+     o.refs=o.refs.filter(id=>by.get(id)?.p!=='Nof')
+     o.follow=ids([...(o.follow||[]),n.id])
+    }
+    n.on=users.some(o=>o.on)
+    n.autoFollow=true
+   }
+   v.nofSplit=true
   }
   const explicit=new Map(),aliases=new Set()
   for(const o of v.options){
@@ -327,15 +419,16 @@ function MorphVariants(){
    if(o.prefix!==p)confirmed.add(p)
   }
   for(const [p,list] of prefixes){
-   if(explicit.has(p)||aliases.has(p)||list.every(r=>oldNames.has(r.name)))continue
-   if(!confirmed.has(p)&&!list.some(r=>formerly.has(r.id)))continue
+   if(v.source==='collection'||explicit.has(p)||aliases.has(p)||list.every(r=>oldNames.has(r.name)))continue
+   if(!confirmed.has(p)&&!list.some(r=>formerly.has(r.id))&&!(v.source==='prefix'&&list.length>1&&!/^(left|right|front|back|up|down|l|r)$/i.test(p)))continue
    // A single prefix can describe many different branch names.
    const sample=list.find(r=>formerly.has(r.id))||list[0],previous=formerly.get(sample.id)
    let o
    if(previous&&!prefixes.has(previous.prefix)&&previous.refs.every(id=>!by.get(id)?.p||by.get(id)?.p===p||previous.named?.includes(by.get(id).name)||previous.borrow?.includes(by.get(id).p))){
     explicit.delete(previous.prefix);rekey(v,previous,p);o=previous
    }else{
-    const slot=previous?.slot??slotFor(sample.name.slice(p.length+1))
+    const nested=list.some(r=>r.chain.slice(0,-1).some(id=>{const a=by.get(id)?.p;return a&&a!==p&&(confirmed.has(a)||explicit.has(a))}))
+    const slot=previous?.slot??(nested?'':slotFor(sample.name.slice(p.length+1)))
     o=option(v,p,slot)
     o.on=!v.options.some(k=>k!==o&&k.on&&k.slot===slot)&&list.some(r=>r.e?.visibility!==false)
    }
@@ -361,7 +454,7 @@ function MorphVariants(){
    delete o.prefix;o.name=label;o.special=key;o.lane='@'+key
    o.named=ids(matched.map(r=>r.name));o.on=matched.some(r=>r.e?.visibility!==false)
   }
-  for(const [slot,pattern] of [['眼睛',/^(?:eyes?|眼睛|眼)(?:[ _-]?\d+)?$/i],['嘴型',/^(?:(?:line|open|custom)?mouth|expression|表情|嘴型|嘴)(?:[ _-]?\d+)?$/i],['眼镜',/^(?:glasses|glasscycle|glassrdrop|眼镜)(?:[ _-]?\d+)?$/i]]){
+  for(const [slot,pattern] of [['嘴型',/^(?:(?:line|open|custom)?mouth|expression|表情|嘴型|嘴)(?:[ _-]?\d+)?$/i],['眼镜',/^(?:glasses|glasscycle|glassrdrop|眼镜)(?:[ _-]?\d+)?$/i]]){
    const candidates=groups.filter(r=>pattern.test(r.name)&&!explicit.has(r.p)&&!knownNames.has(r.name))
    for(const r of candidates){
     if(groups.some(g=>g!==r&&g.chain.includes(r.id)&&(pattern.test(g.name)||explicit.has(g.p)||knownNames.has(g.name))))continue
@@ -389,7 +482,7 @@ function MorphVariants(){
   }
   for(const o of v.options){
    if(o.special==='facefx'){o.refs=faceFX.filter(g=>g.name===o.name).map(g=>g.id);continue}
-   if(o.legacy)continue
+   if(o.legacy||o.collection||o.special==='pupil')continue
    o.refs=ids([...(o.prefix?branches(o.prefix):[]),...(o.borrow||[]).flatMap(branches),...(o.named||[]).flatMap(n=>names.get(n)||[])])
   }
   fix(v)
@@ -424,7 +517,7 @@ function MorphVariants(){
    if(r.e?.visibility===false){
     if(!r.chain.some(id=>id!==r.id&&closed.has(id)))hidden.push([r.id,m])
    }else if(!r.group&&!r.chain.some(id=>closed.has(id))){
-    for(const o of m.uses)live.add(o.id)
+    for(const k of r.chain)for(const o of sol.owners.get(k)||[])live.add(o.id)
    }
   }
   const occupied=new Set()
@@ -442,9 +535,10 @@ function MorphVariants(){
  function fromModel(m){
   const rows=catalog(m)
   let v=m.morph_variants?copy(m.morph_variants):fresh()
-  if(!v.options?.length&&['Ofi_UpBody','Sau_UpBody','Def_UpBody','Nof_Tail','GlassCycle','CustomMouth'].every(n=>rows.some(r=>r.group&&r.name===n)))v=mio(rows)
+  if(m.morph_variants)v.source??='prefix'
+  if(v.source!=='collection'&&!v.options?.length&&['Ofi_UpBody','Sau_UpBody','Def_UpBody','Nof_Tail','GlassCycle','CustomMouth'].every(n=>rows.some(r=>r.group&&r.name===n)))v=mio(rows)
   scan(assertDoc(v),rows)
   return m.morph_variants?v:initialVisibility(v,rows)
  }
- return {initialVisibility,spreadOffsets,mouth,overlay,move,connect,lanes,rowKey,conflicts,enforce,prefix,clean,slotFor,option,drop,rekey,scan,fromModel,fresh,copy,ids,solve,fix,choose,catalog,mio,snapshot,assertDoc,page}
+ return {importCollections,initialVisibility,spreadOffsets,mouth,overlay,move,connect,lanes,rowKey,conflicts,enforce,prefix,clean,slotFor,option,drop,rekey,scan,fromModel,fresh,copy,ids,solve,fix,choose,catalog,mio,snapshot,assertDoc,page}
 }

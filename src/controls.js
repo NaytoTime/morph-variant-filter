@@ -28,19 +28,57 @@ function mountVariants(host,V,api){
   d.showModal()
   return {body,submit:r=>btn(r,ok,confirm).className='mv-primary',d}
  }
+ function collectionIcon(node){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+  svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true')
+  svg.classList.add('mv-collection-icon')
+  const path=document.createElementNS(svg.namespaceURI,'path')
+  path.setAttribute('d','M3 6h7l2 2h9v12H3z M6 3h6l2 2h5')
+  svg.append(path);node.prepend(svg)
+ }
+ function setsDialog(){
+  const sets=api.collections()
+  const fields=[]
+  const {body,submit,d}=popup('导入集合','导入',()=>{
+   const chosen=fields.filter(x=>x.check.checked).map(x=>x.c.uuid)
+   if(!chosen.length)throw Error('请选择集合')
+   api.importSets(chosen)
+  })
+  const list=el('div',body,null,'mv-sets')
+  if(!sets.length)text(list,'此模型没有集合')
+  for(const c of sets){
+   const label=el('label',list),check=el('input',label)
+   check.type='checkbox';check.value=c.uuid;check.disabled=!c.count
+   const name=el('span',label,c.name)
+   collectionIcon(name)
+   el('small',label,(c.existing?'更新 · ':'')+c.count+' 组')
+   fields.push({check,c})
+  }
+  const foot=row(d)
+  const all=btn(foot,'全选',()=>{const on=fields.some(f=>!f.check.disabled&&!f.check.checked);for(const {check} of fields)check.checked=on&&!check.disabled;all.textContent=on?'全不选':'全选'})
+  const cancel=btn(foot,'取消',()=>d.close());cancel.style.marginLeft='auto'
+  submit(foot)
+  if(!sets.some(c=>c.count))foot.lastElementChild.disabled=true
+ }
+ function collectionButton(r){
+  if(!api.collections)return
+  const b=btn(r,'',setsDialog,'导入集合')
+  b.className='mv-icon mv-import';b.setAttribute('aria-label','导入集合');collectionIcon(b)
+ }
  function edit(o=null,rename=false,branch=null){
   const groups=o?null:api.selection()
   if(!o&&!groups.some(g=>g.direct))throw Error('请选择含直属方块的组')
-  const title=rename?'修改前缀':o?'复制 '+o.name:'新建差分'
+  const title=rename?(o.collection?'修改集合标签':'修改前缀'):o?'复制 '+o.name:'新建差分'
   sub='';render()
   const {body,submit,d}=popup(title,rename?'修改':o?'复制':'新建',()=>{
-   const value=V.clean(field.value)
+   const value=o?.collection?field.value.trim():V.clean(field.value)
+   if(!value)throw Error('请输入名称')
    const id=rename?(api.rename(o.id,value),o.id):o?api.duplicate(o.id,value,branch):api.create(groups,value)
    const active=api.get().options.find(k=>k.id===id)
    if(active){section=active.slot;managed=id;render()}
   })
   d.classList.add('mv-compact')
-  const r=row(body),field=input(r,rename?o.prefix||o.name:'','前缀')
+  const r=row(body),field=input(r,rename?o.prefix||o.name:'',o?.collection?'集合标签':'前缀')
   field.autocomplete='off'
   if(!rename){
    const values=api.get().options.filter(k=>k.prefix&&(!o||o.id!==k.id&&k.slot===o.slot)&&(!branch||!branch.used.includes(k.prefix)))
@@ -116,7 +154,13 @@ function mountVariants(host,V,api){
   const sh=editor?[...sol.owners].filter(([id,os])=>os.length>1&&os.some(k=>sol.on.has(k.id)&&V.rowKey(k)===section)):[]
   const specialScroll=box.querySelector('.mv-special')?.scrollLeft||0
   box.replaceChildren()
-  if(!o){if(editor)btn(row(box),'＋ 新建差分',()=>edit()).className='mv-grow';return}
+  if(api.initialize&&!v.source){
+   const r=row(box)
+   btn(r,'前缀',api.initialize,'按前缀建立').className='mv-grow'
+   const b=btn(r,'集合',setsDialog,'按集合建立');b.className='mv-grow';collectionIcon(b)
+   return
+  }
+  if(!o){if(editor){const r=row(box);btn(r,'＋ 新建差分',()=>edit()).className='mv-grow';collectionButton(r)}return}
   if(api.shared?.()){btn(row(box),'结束共用编辑',()=>api.unlock('')).className='mv-primary mv-grow';return}
   if(sub==='pair'){
    const [a,b]=pair.map(id=>opts.find(o=>o.id===id))
@@ -143,7 +187,7 @@ function mountVariants(host,V,api){
    }else if(sub==='presets')presets(v,scope)
    else{
     const actions=row(box)
-    if(o.refs.length)btn(actions,'复制',()=>edit(o))
+    if(o.refs.length&&!o.collection)btn(actions,'复制',()=>edit(o))
     btn(actions,'改名',()=>edit(o,true))
     btn(actions,'规则',()=>rules(o))
     btn(actions,'删除',()=>{
@@ -173,7 +217,7 @@ function mountVariants(host,V,api){
    api.set(t,'',true)
   }
   const marks=new Map(),edges=new Map(opts.map(k=>[k.id,new Set()]))
-  for(const a of opts)for(const b of a.links||[])if(edges.has(b)){edges.get(a.id).add(b);edges.get(b).add(a.id)}
+  for(const a of opts)for(const b of [...a.links||[],...a.follow||[]])if(edges.has(b)){edges.get(a.id).add(b);edges.get(b).add(a.id)}
   const colors=['#f3bd32','#47c897','#ff646b','#b292ff','#70bde2','#ed8d38']
   let groupNo=0
   for(const id of [...edges.keys()].sort()){
@@ -190,6 +234,7 @@ function mountVariants(host,V,api){
     if(performance.now()<bypass)return
     if(e.shiftKey)pick(k,true,true);else if(fn)fn();else pick(k)
    },sol.pause.get(k.id)||k.name),sol.on.has(k.id))
+   if(k.collection){collectionIcon(b);b.classList.add('mv-set-tag')}
    b.dataset.mvPick=k.id;b.setAttribute('aria-label',k.name)
    if(marks.has(k.id)){
     b.style.setProperty('--mv-link',marks.get(k.id));b.classList.add('mv-linked')
@@ -224,11 +269,11 @@ function mountVariants(host,V,api){
      const eye=key.startsWith('眼')&&key!=='眼镜',blank=!eye&&members.find(k=>!k.refs.length&&/^(无|空白)$/.test(k.name))
      const sequence=eye?members:[blank||null,...members.filter(k=>k!==blank)]
      let n=sequence.findIndex(k=>k&&sol.on.has(k.id))
-     if(n<0)n=0
+     if(n<0&&!eye)n=0
      const value=sequence[n],togglePicker=()=>{picker=picker===key?null:key;render()}
      el('span',list,eye?'眼':key==='眼镜'?'镜':key==='FaceFX'?'FaceFX':'嘴','mv-label')
      const step=(delta,e)=>{
-      const item=sequence[(n+delta+sequence.length)%sequence.length]
+      const item=sequence[((n<0&&delta<0?0:n)+delta+sequence.length)%sequence.length]
       if(item)pick(item,true,e.shiftKey);else clearExpression(key)
      }
      btn(list,'‹',e=>step(-1,e),'上一个').className='mv-step'
@@ -266,6 +311,7 @@ function mountVariants(host,V,api){
    const actions=row(box);box.prepend(actions);actions.classList.add('mv-strip');first=actions
   }
   if(editor){
+   collectionButton(first)
    btn(first,'＋',()=>edit(),'新建差分').className='mv-icon'
    btn(first,'⋯',()=>menu(o),'管理 '+o.name).className='mv-icon'
   }else if(v.presets.length){

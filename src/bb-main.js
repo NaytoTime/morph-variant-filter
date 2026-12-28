@@ -39,11 +39,8 @@ function selection(){
 function discover(t,force=false){
  const ts=tree(t,force)
  if(t.indexed!==ts){
-  const initial=!t.v.options.length&&(t.firstView||!t.snap)&&!Project.only_hidden_elements
-  if(!t.v.options.length&&['Ofi_UpBody','Sau_UpBody','Def_UpBody','Nof_Tail','GlassCycle','CustomMouth'].every(n=>ts.groups.some(g=>g.name===n)))t.v=V.mio(ts.all)
-  V.scan(t.v,ts.groups)
-  if(initial&&t.v.options.length)V.initialVisibility(t.v,ts.all)
-  t.firstView=false
+  if(t.v.source)V.scan(t.v,ts.groups)
+  else for(const r of ts.groups){r.wrap=false;r.p=''}
   ts.wrapped=ts.groups.filter(r=>r.wrap)
   ts.sets=new Map()
   for(const r of ts.wrapped){
@@ -107,6 +104,7 @@ function indexScope(t,ts,sol){
    buckets.set(r.id,m)
   }
   if(!m)continue
+  if(m.id===r.id)m.parent=byId.get(r.parent?.id)
   m.rows.push(r);byId.set(r.id,m);coverage.add(r.id)
  }
  t.groups=new Set([...buckets.keys()].filter(k=>ts.byId.get(k)?.group))
@@ -114,7 +112,8 @@ function indexScope(t,ts,sol){
  t.legacy=[...buckets.keys()].filter(k=>ts.byId.get(k)?.group===false).length
  const parents=new Set()
  for(const id of buckets.keys())for(const k of ts.byId.get(id)?.chain||[])if(!coverage.has(k))parents.add(k)
- return t.scope={ts,buckets,mask:byId,covered:coverage,parents,off}
+ const ordered=ts.all.filter(r=>buckets.has(r.id)).map(r=>buckets.get(r.id))
+ return t.scope={ts,ordered,buckets,mask:byId,covered:coverage,parents,off}
 }
 // BB records isolate_selection separately from normal eye edits. Its native
 // list skips locked items (including our read-only expressions) and variants
@@ -135,10 +134,10 @@ function nativeVisibility(t,a,entry,undo){
  // Switching outfits does not add an undo step. Replay the original eye
  // edits even if their branch is currently closed.
  const history=entry&&t.visibilityEdits.get(entry)
- const before={off:t.v.off,isolate:t.isolate}
+ const before={off:t.v.off,isolate:t.isolate,extra:t.v.hiddenCompanions}
  if(history){
   const view=history[undo?'before':'after']
-  t.v.off=view.off;t.isolate=view.isolate
+  t.v.off=view.off;t.isolate=view.isolate;t.v.hiddenCompanions=view.extra
  }else if(a.isolate_selection){
   t.isolate=isolation(t,Project.only_hidden_elements)
  }else{
@@ -153,8 +152,28 @@ function nativeVisibility(t,a,entry,undo){
    if(!r||r.e!==e||r.parent?.e!==(e.parent instanceof Group?e.parent:undefined)||r.group&&r.name!==e.name)return false
    if((sc.mask.has(id)||sc.parents.has(id))&&e.visibility!==t.snap.current(id))changes.set(id,r)
   }
-  if(!changes.size)return false
+  // BB skips plugin-locked visible geometry during Ctrl+A. Extend only
+  // the visibility edit, keeping these cubes out of the actual selection.
+  const touched=new Set(elements.map(e=>e.uuid))
+  const extra=t.v.hiddenCompanions
+  const restore=extra&&extra.trigger.length===touched.size&&extra.trigger.every(id=>touched.has(id))&&elements.every(e=>e.visibility)
+  const hide=typeof Cube!=='undefined'&&elements.length>0&&elements.every(e=>e instanceof Cube&&e.selected&&!e.visibility)&&
+   Cube.all.every(e=>touched.has(e.uuid)||!e.visibility||!allowed(t,e))
+  if(!changes.size&&!restore&&!hide)return false
   const off=new Set(t.v.off)
+  if(restore){
+   for(const id of extra.ids)off.delete(id)
+   delete t.v.hiddenCompanions
+  }else if(hide){
+   const ids=[]
+   for(const e of Cube.all){
+    const id=e.uuid,r=t.tree.byId.get(id)
+    if(!e.visibility||!e.locked||!sc.mask.has(id)||!t.snap.current(id)||t.v.base[id]?.[1])continue
+    if(r.chain.some(k=>t.v.base[k]?.[1]||!sc.mask.has(k)&&t.tree.byId.get(k)?.e.locked))continue
+    ids.push(id);off.add(id)
+   }
+   if(ids.length)t.v.hiddenCompanions={trigger:[...touched],ids}
+  }
   let isolate=t.isolate
   for(const [id,r] of changes){
    if(sc.mask.has(id)&&!t.snap.visible(id))continue
@@ -169,7 +188,7 @@ function nativeVisibility(t,a,entry,undo){
   }
   t.isolate=isolate;t.v.off=[...off]
  }
- if(entry&&!history)t.visibilityEdits.set(entry,{before,after:{off:t.v.off,isolate:t.isolate}})
+ if(entry&&!history)t.visibilityEdits.set(entry,{before,after:{off:t.v.off,isolate:t.isolate,extra:t.v.hiddenCompanions}})
  sc.off=new Set(t.v.off)
  apply(t,false,true)
  return true
@@ -180,37 +199,28 @@ function apply(t,rebuild=false,refresh=false){
  try{
   const ts=discover(t),sol=V.solve(t.v)
   const sc=rebuild||t.scope?.ts!==ts?indexScope(t,ts,sol):t.scope
-  const {mask,buckets,covered,off}=sc,keep=new Set(),dirty=new Set()
-  const normalKeep=t.temp.size||t.spread?new Set():keep
-  for(const m of buckets.values()){
-   m.uses=sol.owners.get(m.source||m.id)
-   const r=ts.byId.get(m.id)
-   m.normal=m.uses.some(o=>sol.on.has(o.id))
-   m.active=m.normal
-   if(!r)continue
-   if(t.spread){
-    if(m.normal)for(const id of r.chain)normalKeep.add(id)
-    m.active=true
-   }else if(t.temp.size){
-    if(m.normal)for(const id of r.chain)normalKeep.add(id)
-    for(const id of r.chain){
-     const ancestor=ts.byId.get(id)
-     if(!ancestor?.wrap||!t.temp.has(ancestor.parent.id))continue
-     if(t.temp.get(ancestor.parent.id)!==id){m.active=false;break}
-     if(m.id===id)m.active=true
-    }
-    if(sol.mouths.has(m.id))sol.mouths.set(m.id,m.active?-1:0)
-   }
-   if(m.active)for(const id of r.chain)keep.add(id)
+  const {mask,ordered,covered,off}=sc,dirty=new Set()
+  // Evaluate bindings in outliner order. A nested switch never reopens
+  // its parent, even during a local preview or a Shift overlay.
+  for(const m of ordered){
+   const id=m.source||m.id,view=sol.states.get(id),r=ts.byId.get(m.id)
+   m.uses=sol.owners.get(id);m.shared=view.shared
+   const mouth=sol.mouths.has(id)
+   m.normalShown=(!m.parent||m.parent.normalShown)&&(mouth?view.collectionOn:view.active)
+   m.normal=m.normalShown&&view.active
+   let picked=view.active
+   if(r.wrap&&t.temp.has(r.parent.id))picked=view.collectionOn&&t.temp.get(r.parent.id)===m.id
+   m.shown=!!t.spread||(!m.parent||m.parent.shown)&&(mouth?view.collectionOn:picked)
+   m.active=!!t.spread||m.shown&&picked
+   if(mouth&&m.id===id)sol.mouths.set(id,!t.spread&&m.active?-1:0)
   }
-  if(t.spread)for(const id of sol.mouths.keys())sol.mouths.set(id,0)
   if(!t.spread)dropSpread(t)
   updateMouthPose(t,ts,sol)
   placeSpread(t,ts,sc,sol)
   const shownIn=(id,normal=false)=>{
    const m=mask.get(id)
-   if(m&&sol.mouths.has(m.id))return (t.v.base[id]?.[0]??ts.byId.get(id)?.e.visibility!==false)
-   return !!(normal?normalKeep.has(id)||m?.normal:keep.has(id)||m?.active)
+   if(!m||!(normal?m.normalShown:m.shown))return false
+   return !sol.mouths.has(m.source||m.id)||(t.v.base[id]?.[0]??ts.byId.get(id)?.e.visibility!==false)
   }
   const visible=id=>shownIn(id)
   // Keep the outliner and editing locks tied to the branch. Hiding an
@@ -250,13 +260,10 @@ function apply(t,rebuild=false,refresh=false){
    }
    for(const id of Object.keys(t.v.base))if(!covered.has(id)&&ts.byId.has(id))delete t.v.base[id]
   }
-  for(const m of buckets.values()){
-   const editable=t.unlock?unlocked.has(m.id):!m.shared
-   if(refresh||!sc.ready||editable!==m.editable||m.active!==m.was)dirty.add(m)
-   m.editable=editable;m.was=m.active
-  }
-  if(sc.ready){
-   for(const set of [keep,sc.keep])for(const id of set)if(keep.has(id)!==sc.keep.has(id)&&mask.has(id))dirty.add(mask.get(id))
+  for(const m of ordered){
+   const editable=t.unlock?unlocked.has(m.id):!m.shared&&(!m.parent||m.parent.editable)
+   if(refresh||!sc.ready||editable!==m.editable||m.active!==m.was||m.shown!==m.wasShown)dirty.add(m)
+   m.editable=editable;m.was=m.active;m.wasShown=m.shown
   }
   for(const m of dirty)for(const r of m.rows){
    const {id,e,group}=r
@@ -266,7 +273,7 @@ function apply(t,rebuild=false,refresh=false){
    sync(e,shown,locked,(!sc.ready||refresh)&&e.mesh&&e.mesh.visible!==shown)
    if(!group){if(!locked)t.write.add(id);else t.write.delete(id)}
   }
-  sc.keep=keep;sc.ready=true
+  sc.ready=true
   outline?.sync(t,rebuild)
   if(t.v.options.length&&prune(t)&&typeof updateSelection==='function')updateSelection()
   if(Outliner.syncNodeDomState){for(const e of changed)if(document.getElementById(e.uuid))Outliner.syncNodeDomState(e)}
@@ -318,6 +325,24 @@ function change(v,msg,nav=false,create=null,existing=[]){
  }
  Project.saved=false;render();note(msg)
 }
+function availableSets(t){
+ const ts=tree(t)
+ return (Project.collections||[]).map(c=>{
+  const children=c.children.map(k=>typeof k==='string'?k:k.uuid).filter(id=>ts.byId.get(id)?.group)
+  return {uuid:c.uuid,name:c.name,children,count:children.length,existing:t.v.options.some(o=>o.collection===c.uuid)}
+ })
+}
+function establish(t,selection){
+ if(t!==state())return
+ const ts=tree(t),first=!t.v.source
+ let v=V.copy(t.v)
+ if(first&&!selection&&['Ofi_UpBody','Sau_UpBody','Def_UpBody','Nof_Tail','GlassCycle','CustomMouth'].every(n=>ts.groups.some(g=>g.name===n)))v=V.mio(ts.all)
+ if(first)v.source=selection?'collection':'prefix'
+ if(selection)V.importCollections(v,availableSets(t).filter(c=>selection.includes(c.uuid)),ts.all)
+ V.scan(v,ts.groups)
+ if(first)V.initialVisibility(v,ts.all)
+ change(v,'')
+}
 function render(){
  if(!container)return
  const t=state()
@@ -336,6 +361,7 @@ function render(){
  if(!t||t.readonly){container.textContent=t?'此配置版本无法编辑，保留原数据':'打开模型后可创建差分';return}
  ui=mountVariants(container,V,{
   get:()=>t.v,set:change,note,selection,
+  initialize:()=>establish(t),collections:()=>availableSets(t),importSets:ids=>establish(t,ids),
   rows:()=>tree(t).groups,
   create:(groups,name)=>createVariant(t,groups,name),
   duplicate:(o,name,branch)=>copyVariant(t,o,name,branch),
@@ -350,7 +376,7 @@ function save({model}){
  const t=state();if(!t)return
  if(!t.readonly&&!modeSwitch&&(!t.tree||t.tree.ng!==Group.all.length||t.tree.nc!==Cube.all.length||t.tree.groups.some(r=>r.name!==r.e.name||r.parent?.e!==(r.e.parent instanceof Group?r.e.parent:undefined)))){t.tree=null;apply(t,true);render()}
  if(t.readonly){model.morph_variants=t.raw;return}
- if(!t.v.options.length){delete model.morph_variants;return}
+ if(!t.v.source&&!t.v.options.length){delete model.morph_variants;return}
  model.morph_variants=V.copy(t.v)
  function clean(g){
   const b=t.v.base[g.uuid]
@@ -366,8 +392,8 @@ function save({model}){
 }
 function loaded({model}){
  if(!Project)return
- const t=state();dropSpread(t);t.spread=false;t.tree=null;t.temp.clear();t.isolate=null;t.firstView=true
- try{t.v=model.morph_variants?V.assertDoc(V.copy(model.morph_variants)):V.fresh();t.readonly=false;apply(t,true)}
+ const t=state();dropSpread(t);t.spread=false;t.tree=null;t.temp.clear();t.isolate=null
+ try{t.v=model.morph_variants?V.assertDoc(V.copy(model.morph_variants)):V.fresh();if(model.morph_variants)t.v.source??='prefix';t.readonly=false;apply(t,true)}
  catch(err){t.raw=model.morph_variants;t.readonly=true;outline?.sync(null);note(err.message)}
  render()
 }
@@ -436,7 +462,12 @@ function protect(){
   const owners=e=>{
    const m=t.snap.mask.get(e.uuid)
    if(!m)return ''
-   return m.uses.filter(o=>m.active&&!m.normal||t.snap.sol.on.has(o.id)).map(o=>o.id).sort().join('|')
+   const path=[]
+   for(let part=m;part;part=part.parent){
+    const key=part.uses.filter(o=>part.active&&!part.normal||t.snap.sol.on.has(o.id)).map(o=>o.id).sort().join('|')
+    if(path.at(-1)!==key)path.push(key)
+   }
+   return path.join('/')
   }
   const scope=owners(src)
   matches=matches.filter(e=>owners(e)===scope)
@@ -522,7 +553,7 @@ function boot(){
  }
  function open(flag){if(flag){ui?.reset();position()}container.hidden=!flag;panel.setAttribute('aria-expanded',String(flag))}
  panel.onclick=()=>{const t=state();if(t?.temp.size){resumeFilter(t);return}if(t?.unlock){t.unlock='';apply(t);render()}else open(container.hidden)}
- panel.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();if(state()?.temp.size||state()?.spread)return;try{ui?.edit()}catch(err){note(err.message)}}
+ panel.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();if(state()?.temp.size||state()?.spread)return;if(!state()?.v.source){open(true);return}try{ui?.edit()}catch(err){note(err.message)}}
  const outside=e=>{if(!container.hidden&&!container.contains(e.target)&&!panel.contains(e.target)&&!document.querySelector('dialog.mv[open]'))open(false)}
  const esc=e=>{
   if(active()?.spread&&!e.target?.closest?.('input,textarea,[contenteditable=true]')&&!document.querySelector('dialog[open]')&&!Blockbench.hasFlag('renaming')){
@@ -580,4 +611,4 @@ function unload(){
  for(const t of states.values())restore(t,false)
  states.clear();ui?.destroy();container?.remove();container=null;panel?.remove();css?.delete()
 }
-Plugin.register('morph_variants',{title:'Morph 差分过滤器',author:'Morph',description:'同骨架换装、共用部件与绘制镜像隔离',icon:'layers',version:'0.3.5',variant:'both',min_version:'5.0.0',onload:boot,onunload:unload})
+Plugin.register('morph_variants',{title:'Morph 差分过滤器',author:'Morph',description:'同骨架换装、共用部件与绘制镜像隔离',icon:'layers',version:'0.3.6',variant:'both',min_version:'5.0.0',onload:boot,onunload:unload})

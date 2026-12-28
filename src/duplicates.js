@@ -42,7 +42,7 @@ function createVariant(t,rows,raw){
 function renameVariant(t,id,raw){
  const v=V.copy(t.v),o=v.options.find(o=>o.id===id)
  if(!o)throw Error('差分已变动')
- const p=raw===null?'':V.clean(raw)
+ const p=raw===null?'':o.collection?raw.trim():V.clean(raw)
  if(!o.prefix){
   if(p)o.name=p
   else V.drop(v,o)
@@ -79,7 +79,7 @@ function copyPlan(t,o,allShared){
  for(const k of selected){
   const r=ts.byId.get(k)
   if(!r?.group)throw Error('这款含旧版单块或失联绑定，请先在修改中重新选组')
-  if(!allShared&&owners.get(k)?.length>1)reused.push(k)
+  if(!allShared&&t.snap.sol.states.get(k)?.shared)reused.push(k)
   else copyIds.add(k)
  }
  function plan(g){
@@ -125,7 +125,7 @@ function copyVariant(t,id,raw,branch=null){
  let a=v.options.find(o=>o.prefix===name)
  if(!a){
   a=V.option(v,name,src.slot)
-  if(!branch){a.needs=src.needs.slice();a.blocks=src.blocks.slice();a.links=src.links?.slice()||[]}
+  if(!branch){a.needs=src.needs.slice();a.blocks=src.blocks.slice();a.links=src.links?.slice()||[];a.follow=src.follow?.slice()||[]}
   if(!a.slot)a.lane=src.lane||'@'+src.id
   if(src.page)a.page=src.page
   if(!branch)for(const o of v.options)if(o.blocks.includes(id)&&!a.blocks.includes(o.id))a.blocks.push(o.id)

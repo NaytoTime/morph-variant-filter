@@ -88,4 +88,15 @@
 .mv .mv-explode svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 .mv .mv-strip button.mv-explode[aria-pressed=true]{background:var(--m-main);color:var(--color-accent_text,#fff)}
 .mv .mv-strip button:disabled{pointer-events:none}
+.mv .mv-collection-icon{width:15px;height:15px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round;vertical-align:-2px;pointer-events:none;margin-right:4px}
+.mv .mv-sets{max-height:min(50vh,330px);overflow:auto;margin:6px 0}
+.mv .mv-sets label{display:flex;align-items:center;cursor:pointer;gap:8px;padding:5px 4px;border-radius:4px}
+.mv .mv-sets label:hover{background:var(--m-soft)}
+.mv .mv-sets input{accent-color:var(--m-main);flex:none}
+.mv .mv-sets span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.mv .mv-sets small{flex:none}
+.mv .mv-strip .mv-import{display:inline-flex;align-items:center;justify-content:center;margin-left:auto}
+.mv .mv-strip .mv-import svg{width:17px;height:17px;margin:0}
+.mv .mv-strip .mv-import~button.mv-explode{margin-left:0}
+.mv .mv-strip:not(.mv-special) .mv-choices button.mv-set-tag[data-mv-pick]{max-width:156px}
 
