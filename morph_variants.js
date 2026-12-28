@@ -1589,13 +1589,84 @@ function isolation(t,native){
  }
  return hidden
 }
+function visibilityState(t){
+ return {off:t.v.off,isolate:t.isolate,extra:t.v.hiddenCompanions}
+}
+// Track the select-all command itself. Its result can be empty when every
+// editable cube is hidden. Keep protected cubes out of the real selection.
+function rememberAll(t){
+ t.allSelection=new Set([...Outliner.selected,...Group.multi_selected])
+}
+function stillAll(t){
+ const s=t.allSelection
+ return s&&s.size===Outliner.selected.length+Group.multi_selected.length&&
+  Outliner.selected.every(e=>s.has(e))&&Group.multi_selected.every(e=>s.has(e))
+}
+function visibilityBatch(t){
+ const bulk=t.v.hiddenCompanions
+ const restore=bulk&&new Set([...bulk.trigger,...bulk.ids])
+ const elements=[],trigger=[],ids=[]
+ // Only the filter's own locks may be bypassed for a visibility edit.
+ const locked=node=>t.snap.covered.has(node.uuid)?t.v.base[node.uuid]?.[1]:node.locked
+ for(const e of Outliner.elements){
+  const id=e.uuid,managed=t.snap.covered.has(id)
+  if(e.visibility==null||e instanceof Group||locked(e))continue
+  if(restore?!restore.has(id):!e.visibility)continue
+  let blocked=false
+  for(let p=e.parent;p instanceof Group;p=p.parent){
+   if(locked(p)||!managed&&!p.visibility){blocked=true;break}
+  }
+  if(blocked)continue
+  if(!restore){
+   // Ctrl+A on an empty view has no selected cubes even after H restores it.
+   const editable=e instanceof Cube?allowed(t,e):e.selected
+   if(!editable&&!(managed&&e.locked&&t.snap.current(id)))continue
+   if(editable)trigger.push(id)
+   else ids.push(id)
+  }
+  elements.push(e)
+ }
+ return {elements,next:restore?undefined:{trigger,ids}}
+}
+// Native group toggling cascades from the selected root into hidden siblings.
+// Record only the visible leaves, then let apply() resolve any outfit changes.
+function toggleAllVisibility(t){
+ const {elements,next}=visibilityBatch(t)
+ if(!elements.length){
+  if(!next)delete t.v.hiddenCompanions
+  return
+ }
+ const before=visibilityState(t),off=new Set(before.off)
+ Undo.initEdit({elements,element_fields:['visibility'],mirror_modeling:false})
+ try{
+  for(const e of elements){
+   if(!t.snap.covered.has(e.uuid))e.visibility=!next
+   else if(next)off.add(e.uuid)
+   else off.delete(e.uuid)
+  }
+  t.v.off=[...off];t.scope.off=off;t.v.hiddenCompanions=next
+  apply(t,false,true)
+  Canvas.updateVisibility()
+  modeSwitch=true
+  Undo.finishEdit('Toggle visibility')
+  const entry=Undo.history[Undo.index-1]
+  if(entry)t.visibilityEdits.set(entry,{before,after:visibilityState(t)})
+ }catch(err){
+  modeSwitch=true
+  if(Undo.current_save)Undo.cancelEdit()
+  t.v.off=before.off;t.scope.off=new Set(before.off);t.v.hiddenCompanions=before.extra
+  modeSwitch=false
+  apply(t,false,true)
+  throw err
+ }finally{modeSwitch=false}
+}
 function nativeVisibility(t,a,entry,undo){
  const sc=t.scope
  if(!sc?.ready||!t.v.options.length||!a||a.outliner||t.tree!==sc.ts)return false
  // Switching outfits does not add an undo step. Replay the original eye
  // edits even if their branch is currently closed.
  const history=entry&&t.visibilityEdits.get(entry)
- const before={off:t.v.off,isolate:t.isolate,extra:t.v.hiddenCompanions}
+ const before=visibilityState(t)
  if(history){
   const view=history[undo?'before':'after']
   t.v.off=view.off;t.isolate=view.isolate;t.v.hiddenCompanions=view.extra
@@ -1608,32 +1679,20 @@ function nativeVisibility(t,a,entry,undo){
   const changes=new Map()
   const groups=Array.isArray(a.groups)?a.groups:[]
   const elements=Array.isArray(a.elements)?a.elements:[]
+  const bulk=t.v.hiddenCompanions
+  const pending=bulk&&new Set(bulk.trigger)
   for(const e of [...groups,...elements]){
    const id=e.uuid,r=t.tree.byId.get(id)
    if(!r||r.e!==e||r.parent?.e!==(e.parent instanceof Group?e.parent:undefined)||r.group&&r.name!==e.name)return false
    if((sc.mask.has(id)||sc.parents.has(id))&&e.visibility!==t.snap.current(id))changes.set(id,r)
+   else if(e.visibility&&pending?.has(id))changes.set(id,r)
   }
-  // BB skips plugin-locked visible geometry during Ctrl+A. Extend only
-  // the visibility edit, keeping these cubes out of the actual selection.
-  const touched=new Set(elements.map(e=>e.uuid))
-  const extra=t.v.hiddenCompanions
-  const restore=extra&&extra.trigger.length===touched.size&&extra.trigger.every(id=>touched.has(id))&&elements.every(e=>e.visibility)
-  const hide=typeof Cube!=='undefined'&&elements.length>0&&elements.every(e=>e instanceof Cube&&e.selected&&!e.visibility)&&
-   Cube.all.every(e=>touched.has(e.uuid)||!e.visibility||!allowed(t,e))
-  if(!changes.size&&!restore&&!hide)return false
+  if(!changes.size)return false
   const off=new Set(t.v.off)
-  if(restore){
-   for(const id of extra.ids)off.delete(id)
-   delete t.v.hiddenCompanions
-  }else if(hide){
-   const ids=[]
-   for(const e of Cube.all){
-    const id=e.uuid,r=t.tree.byId.get(id)
-    if(!e.visibility||!e.locked||!sc.mask.has(id)||!t.snap.current(id)||t.v.base[id]?.[1])continue
-    if(r.chain.some(k=>t.v.base[k]?.[1]||!sc.mask.has(k)&&t.tree.byId.get(k)?.e.locked))continue
-    ids.push(id);off.add(id)
-   }
-   if(ids.length)t.v.hiddenCompanions={trigger:[...touched],ids}
+  // An individual eye edit takes ownership of that cube from a pending H.
+  if(bulk){
+   const trigger=bulk.trigger.filter(id=>!changes.has(id)),ids=bulk.ids.filter(id=>!changes.has(id))
+   t.v.hiddenCompanions=trigger.length||ids.length?{trigger,ids}:undefined
   }
   let isolate=t.isolate
   for(const [id,r] of changes){
@@ -1649,7 +1708,7 @@ function nativeVisibility(t,a,entry,undo){
   }
   t.isolate=isolate;t.v.off=[...off]
  }
- if(entry&&!history)t.visibilityEdits.set(entry,{before,after:{off:t.v.off,isolate:t.isolate,extra:t.v.hiddenCompanions}})
+ if(entry&&!history)t.visibilityEdits.set(entry,{before,after:visibilityState(t)})
  sc.off=new Set(t.v.off)
  apply(t,false,true)
  return true
@@ -1736,7 +1795,9 @@ function apply(t,rebuild=false,refresh=false){
   }
   sc.ready=true
   outline?.sync(t,rebuild)
+  const all=stillAll(t)
   if(t.v.options.length&&prune(t)&&typeof updateSelection==='function')updateSelection()
+  if(all)rememberAll(t)
   if(Outliner.syncNodeDomState){for(const e of changed)if(document.getElementById(e.uuid))Outliner.syncNodeDomState(e)}
   else if(changed.length)Canvas.updateVisibility()
  }finally{modeSwitch=false}
@@ -1853,8 +1914,14 @@ function save({model}){
 }
 function loaded({model}){
  if(!Project)return
- const t=state();dropSpread(t);t.spread=false;t.tree=null;t.temp.clear();t.isolate=null
- try{t.v=model.morph_variants?V.assertDoc(V.copy(model.morph_variants)):V.fresh();if(model.morph_variants)t.v.source??='prefix';t.readonly=false;apply(t,true)}
+ const t=state();dropSpread(t);t.spread=false;t.tree=null;t.temp.clear();t.isolate=null;t.allSelection=null
+ try{
+  t.v=model.morph_variants?V.assertDoc(V.copy(model.morph_variants)):V.fresh()
+  if(model.morph_variants)t.v.source??='prefix'
+  const bulk=t.v.hiddenCompanions
+  if(bulk&&(!Array.isArray(bulk.trigger)||!Array.isArray(bulk.ids)))delete t.v.hiddenCompanions
+  t.readonly=false;apply(t,true)
+ }
  catch(err){t.raw=model.morph_variants;t.readonly=true;outline?.sync(null);note(err.message)}
  render()
 }
@@ -1907,8 +1974,17 @@ function protect(){
  })
  if(typeof BarItems!=='undefined'&&BarItems.select_all)patch(BarItems.select_all,'click',function(prev,args){
   const result=prev.apply(this,args),t=active()
-  if(t&&!modeSwitch&&prune(t,true))updateSelection()
+  if(t&&!modeSwitch){
+   if(prune(t,true))updateSelection()
+   t.allSelection=null
+   if((Modes.edit||Modes.paint)&&Cube.all.every(e=>e.selected||!allowed(t,e)))rememberAll(t)
+  }
   return result
+ })
+ if(typeof BarItems!=='undefined'&&BarItems.toggle_visibility)patch(BarItems.toggle_visibility,'onChange',function(prev,args){
+  const t=active()
+  if(t&&(Modes.edit||Modes.paint)&&!modeSwitch&&!Undo.current_save&&stillAll(t))return toggleAllVisibility(t)
+  return prev.apply(this,args)
  })
  patch(Painter,'getMirrorElement',function(prev,args){
   const t=active(),[src,axes]=args
@@ -2033,7 +2109,7 @@ function boot(){
  event(Codecs.project,'compile',save);event(Codecs.project,'parsed',loaded)
  event(Blockbench,'select_project',()=>{const p=Project;queueMicrotask(()=>{if(Project===p&&container){const t=state();if(t&&!t.readonly){t.tree=null;apply(t,true)}else outline?.sync(null);render()}})})
  event(Blockbench,'close_project',e=>{if(e?.project){dropSpread(states.get(e.project));clearMouth(states.get(e.project));states.delete(e.project)}})
- event(Blockbench,'update_selection',()=>{const t=active();if(t&&!modeSwitch){modeSwitch=true;try{prune(t)}finally{modeSwitch=false}}})
+ event(Blockbench,'update_selection',()=>{const t=active();if(t&&!modeSwitch){modeSwitch=true;try{prune(t);if(!stillAll(t))t.allSelection=null}finally{modeSwitch=false}}})
  function changed(name,ev){
   if(!Project||modeSwitch)return
   const t=states.get(Project)
@@ -2072,6 +2148,6 @@ function unload(){
  for(const t of states.values())restore(t,false)
  states.clear();ui?.destroy();container?.remove();container=null;panel?.remove();css?.delete()
 }
-Plugin.register('morph_variants',{title:'Morph 差分过滤器',author:'Morph',description:'同骨架换装、共用部件与绘制镜像隔离',icon:'layers',version:'0.3.6',variant:'both',min_version:'5.0.0',onload:boot,onunload:unload})
+Plugin.register('morph_variants',{title:'Morph 差分过滤器',author:'Morph',description:'同骨架换装、共用部件与绘制镜像隔离',icon:'layers',version:'0.3.7',variant:'both',min_version:'5.0.0',onload:boot,onunload:unload})
 
 })()

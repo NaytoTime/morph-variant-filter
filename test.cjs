@@ -130,3 +130,42 @@ test('pupil pairs do not take control of eyelids, eyebrows or eye lights',()=>{
  assert(!sol.match(['g0']).shown&&sol.match(['g2']).shown)
  assert.equal(sol.match(['g6','g4']),null)
 })
+
+test('select-all visibility restores just the previous batch with an empty selection and a changed outfit',()=>{
+ class Group {}
+ class Cube {
+  constructor(uuid,visibility,locked=false){
+   Object.assign(this,{uuid,visibility,locked,selected:visibility&&!locked})
+  }
+ }
+ const plain=new Cube('plain',true),a=new Cube('a',true),b=new Cube('b',false,true)
+ const shared=new Cube('shared',true,true),hidden=new Cube('manual',false),locked=new Cube('locked',true,true)
+ const Outliner={elements:[plain,a,b,shared,hidden,locked]}
+ Group.multi_selected=[]
+ Outliner.selected=[plain,a]
+ let branch='a'
+ const covered=new Set(['a','b','shared','manual','locked'])
+ const current=id=>!t.scope.off.has(id)&&(id===branch||id!=='a'&&id!=='b')
+ const t={scope:{off:new Set(['manual'])},snap:{covered,current},v:{off:['manual'],base:{locked:[true,true]}},write:new Set(['a','b']),visibilityEdits:new WeakMap()}
+ const Undo={history:[],index:0,initEdit({elements}){assert(!elements.includes(locked)&&!elements.includes(hidden))},finishEdit(){this.history.push({});this.index++}}
+ const render=()=>{for(const e of Outliner.elements)if(covered.has(e.uuid))e.visibility=current(e.uuid)}
+ const api=vm.runInThisContext('(function(Outliner,Group,Cube,Undo,Canvas,Plugin,MorphVariants,refreshMock){'+read('src/bb-main.js')+'\napply=refreshMock;return {rememberAll,stillAll,toggleAllVisibility}})')(Outliner,Group,Cube,Undo,{updateVisibility(){}},{register(){}},()=>V,render)
+ const visible=()=>Outliner.elements.filter(e=>e.visibility).map(e=>e.uuid)
+ api.rememberAll(t)
+ api.toggleAllVisibility(t)
+ assert.deepEqual(visible(),['locked'])
+ Outliner.selected=[];plain.selected=a.selected=false
+ assert(!api.stillAll(t))
+ api.rememberAll(t)
+ assert(api.stillAll(t))
+ api.toggleAllVisibility(t)
+ assert.deepEqual(visible(),['plain','a','shared','locked'])
+ api.toggleAllVisibility(t)
+ assert.deepEqual(visible(),['locked'])
+ branch='b';a.locked=true;b.locked=false;render()
+ api.toggleAllVisibility(t)
+ assert.deepEqual(visible(),['plain','b','shared','locked'])
+ branch='a';render()
+ assert.deepEqual(visible(),['plain','a','shared','locked'])
+ assert.deepEqual(t.v.off,['manual'])
+})
