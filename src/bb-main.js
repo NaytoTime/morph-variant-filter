@@ -133,55 +133,101 @@ function visibilityState(t){
 }
 // Track the select-all command itself. Its result can be empty when every
 // editable cube is hidden. Keep protected cubes out of the real selection.
-function rememberAll(t){
- t.allSelection=new Set([...Outliner.selected,...Group.multi_selected])
+function rememberAll(t,batch=null){
+ t.allSelection={elements:Outliner.selected.slice(),groups:Group.multi_selected.slice(),batch}
+}
+function sameMembers(a,b){
+ if(a.length!==b.length)return false
+ for(let i=0;i<a.length;i++)if(a[i]!==b[i]){
+  const members=new Set(b)
+  return members.size===a.length&&a.every(e=>members.delete(e))
+ }
+ return true
 }
 function stillAll(t){
  const s=t.allSelection
- return s&&s.size===Outliner.selected.length+Group.multi_selected.length&&
-  Outliner.selected.every(e=>s.has(e))&&Group.multi_selected.every(e=>s.has(e))
+ return s&&sameMembers(Outliner.selected,s.elements)&&sameMembers(Group.multi_selected,s.groups)
+}
+// Read the tree once in parent-first order. A locked ancestor blocks a
+// child even on versions where isEffectivelyLocked only checks the cube.
+function buildSelectionBatch(t,ts){
+ const allowedCubes=new Set(),parents=new Set(),blocked=new Set()
+ let unlocked=0
+ for(const r of ts.all){
+  const e=r.e,parent=e.parent
+  if(r.group){
+   if(e.locked||e.visibility===false||blocked.has(parent))blocked.add(e)
+   continue
+  }
+  if(e.locked||e.isEffectivelyLocked?.())continue
+  unlocked++
+  if(e.visibility===false||blocked.has(parent))continue
+  if(t.snap?.covered.has(e.uuid)?!t.write.has(e.uuid):t.unlock)continue
+  if(parent instanceof Group&&!r.parent&&!allowed(t,e))continue
+  allowedCubes.add(e)
+  for(let p=parent;p instanceof Group&&!parents.has(p);p=p.parent)parents.add(p)
+ }
+ return {allowedCubes,order:[...allowedCubes],parents,unlocked,roots:Outliner.root.filter(g=>parents.has(g))}
+}
+function releaseSelection(t){
+ if(!t?.selectionIndex)return
+ t.selectionIndex.vm.$destroy()
+ t.selectionIndex=null
+}
+// A lazy computed value tracks BB's own reactive locks, visibility and
+// parenting. Reading it after a change rebuilds once, even after a bulk H.
+// Unobserved projects always run the direct scan.
+function selectionBatch(t,ts){
+ const elements=Outliner.elements,groups=Group.all
+ let index=t.selectionIndex
+ if(index&&(index.ts!==ts||index.elements!==elements||index.groups!==groups)){
+  releaseSelection(t);index=null
+ }
+ if(!index){
+  if(ts.nc!==Cube.all.length)return null
+  if(!ts.groups||typeof Vue!=='function'||!Vue.prototype?.$destroy||
+     !elements.__ob__||!groups.__ob__||!ts.all.every(r=>r.e.__ob__))return buildSelectionBatch(t,ts)
+  const vm=new Vue({data:()=>({epoch:0}),computed:{batch(){
+   void this.epoch
+   return buildSelectionBatch(t,ts)
+  }}})
+  index=t.selectionIndex={vm,ts,elements,groups}
+ }
+ return index.vm.batch
 }
 // Use the native outliner action only. UV, texture, mesh and animation
 // selections have their own commands, even when they share Ctrl+A.
 function selectVariantCubes(t){
  const ts=t.tree,selected=Outliner.selected,groups=Group.multi_selected
- if(!ts||ts.nc!==Outliner.elements.length||ts.nc!==Cube.all.length||ts.ng!==Group.all.length||
+ if(!ts||ts.nc!==Outliner.elements.length||ts.ng!==Group.all.length||
     !ts.nc||selected!==Project.selected_elements||!Array.isArray(groups)||
     typeof TickUpdates==='undefined'||!Undo.initSelection||!Undo.finishSelection)return false
- const allowedCubes=new Set(),parents=new Set()
- let unlocked=0
- for(const r of ts.all){
-  const e=r.e
-  if(r.group)continue
-  if(e.isEffectivelyLocked?.()||e.locked)continue
-  unlocked++
-  if(!allowed(t,e))continue
-  allowedCubes.add(e)
-  // Mark each ancestor just once, including deep, shared hierarchies.
-  for(let p=e.parent;p instanceof Group&&!parents.has(p);p=p.parent)parents.add(p)
- }
+ const batch=selectionBatch(t,ts)
+ if(!batch)return false
+ const {allowedCubes,parents,unlocked,roots}=batch
  // Preserve BB's select-all/unselect-all behavior for complete selections.
- if(unlocked&&selected.length===unlocked&&allowedCubes.size===unlocked&&!t.v.hiddenCompanions){
+ if(unlocked&&selected.length===unlocked&&allowedCubes.size===unlocked&&!t.v.hiddenCompanions&&selected.every(e=>allowedCubes.has(e))){
   Undo.initSelection()
   unselectAllElements()
   t.allSelection=null
   Undo.finishSelection('Unselect all elements')
   return true
  }
- const next=selected.filter(e=>allowedCubes.has(e)),kept=new Set(next)
- for(const e of allowedCubes)if(!kept.has(e))next.push(e)
- const roots=Outliner.root.filter(g=>parents.has(g))
- const same=selected.length===next.length&&kept.size===next.length&&
+ if(t.allSelection?.batch===batch&&stillAll(t))return true
+ const next=selected.length?selected.filter(e=>allowedCubes.has(e)):batch.order
+ const kept=selected.length?new Set(next):null
+ if(kept)for(const e of allowedCubes)if(!kept.has(e))next.push(e)
+ const same=selected.length===next.length&&(kept?.size||0)===next.length&&
   groups.length===roots.length&&roots.every((g,i)=>groups[i]===g)
- if(same){if(!stillAll(t))rememberAll(t);return true}
+ if(same){rememberAll(t,batch);return true}
  Undo.initSelection()
  const uv=UVEditor.selected_element_faces
- const faces=next.length&&kept.size?UVEditor.getSelectedFaces(next[0]).slice():[]
+ const faces=kept?.size?UVEditor.getSelectedFaces(next[0]).slice():[]
  for(const e of selected)if(!allowedCubes.has(e)){
   e.selected=false
   if(uv)delete uv[e.uuid]
  }
- for(const e of next)if(!kept.has(e)){
+ for(const e of next)if(!kept?.has(e)){
   e.selected=true
   if(faces.length&&!UVEditor.getSelectedFaces(e).length){
    const filtered=faces.filter(key=>e.faces[key])
@@ -197,7 +243,7 @@ function selectVariantCubes(t){
  // avoids one notification and a linear membership check per selected cube.
  selected.splice(0,selected.length,...next)
  groups.splice(0,groups.length,...roots)
- rememberAll(t)
+ rememberAll(t,batch)
  TickUpdates.selection=true
  Undo.finishSelection('Select all elements')
  return true
@@ -344,6 +390,10 @@ function apply(t,rebuild=false,refresh=false,prepared=null){
  modeSwitch=true
  try{
   const ts=discover(t),sol=prepared||V.solve(t.v)
+  if(t.selectionIndex){
+   if(t.selectionIndex.ts!==ts||!t.v.options.length)releaseSelection(t)
+   else t.selectionIndex.vm.epoch++
+  }
   t.paintMasks=null;t.mirrorIndex=null
   const sc=rebuild||t.scope?.ts!==ts?indexScope(t,ts,sol):t.scope
   const {mask,ordered,covered,off}=sc,dirty=new Set()
@@ -556,7 +606,7 @@ function save({model}){
 }
 function loaded({model}){
  if(!Project)return
- const t=state();dropSpread(t);t.spread=false;t.tree=null;t.temp.clear();t.isolate=null;t.allSelection=null
+ const t=state();releaseSelection(t);dropSpread(t);t.spread=false;t.tree=null;t.temp.clear();t.isolate=null;t.allSelection=null
  try{
   t.v=model.morph_variants?V.assertDoc(V.copy(model.morph_variants)):V.fresh()
   if(model.morph_variants)t.v.source??='prefix'
@@ -574,7 +624,7 @@ function patch(obj,key,fn){
  obj[key]=wrapped
  dispose.push(()=>{if(obj[key]===wrapped)obj[key]=prev})
 }
-const active=()=>{const t=Project&&states.get(Project);return t?.v.options.length&&!t.readonly?t:null}
+const active=()=>{const t=Project?states.get(Project):null;return t?.v.options.length&&!t.readonly?t:null}
 // A large UV view keeps the native nodes for selected faces and draws
 // the rest once. Pointer hits forward to BB's own selection and drag tools.
 function installUVOverview(){
@@ -587,8 +637,15 @@ function installUVOverview(){
  hover.className='cube_uv_face uv_face'
  layer.className='mv-uv-overview'
  layer.style.cssText='position:absolute;pointer-events:none;z-index:2'
- let revision=0,view=null,target=null
- function clear(){view=null;target=null;layer.remove();hover.remove()}
+ let revision=0,view=null,target=null,cached=null,colors=null
+ function clear(discard=false){
+  view=null;target=null;layer.remove();hover.remove()
+  if(discard)cached=null
+ }
+ function resetView(){revision++;clear(true)}
+ event(Blockbench,'close_project',e=>{if(e?.project===cached?.project)resetView()})
+ event(Blockbench,'select_project',()=>{resetView();vm.$forceUpdate()})
+ event(Blockbench,'change_theme',()=>{colors=null;resetView();vm.$forceUpdate()})
  function hit(ev){
   if(!view||!layer.isConnected||vm.mode!=='uv'||view.project!==Project)return
   if(ev.target!==view.frame&&ev.target!==hover)return
@@ -653,20 +710,29 @@ function installUVOverview(){
  for(const [k,fn] of Object.entries(handlers))viewport.addEventListener(k,fn,{capture:true,passive:false})
  dispose.push(()=>{
   for(const [k,fn] of Object.entries(handlers))viewport.removeEventListener(k,fn,true)
-  revision++;clear();vm.$forceUpdate()
+  resetView();vm.$forceUpdate()
  })
- function draw(next){
-  const {frame,list,scale,tex}=next
-  const {left:originX,top:originY,width,height}=next.extent
-  target=null;hover.remove()
-  hover.replaceChildren();hover.classList.remove('selected')
-  hover.style.visibility='hidden';frame.appendChild(hover)
-  const style=getComputedStyle(hover),ratio=Math.min(window.devicePixelRatio||1,2)
+ function palette(frame){
+  if(colors)return colors
+  const sample=document.createElement('div')
+  sample.className='cube_uv_face uv_face'
+  sample.style.visibility='hidden';frame.appendChild(sample)
+  const style=getComputedStyle(sample)
   const border=parseFloat(style.borderLeftWidth)||1,stroke=style.borderLeftColor,fill=style.backgroundColor
-  hover.classList.add('selected')
+  sample.classList.add('selected')
   const highlight=style.borderLeftColor
-  hover.classList.remove('selected')
-  hover.remove();hover.style.visibility=''
+  sample.remove()
+  return colors={border,stroke,fill,highlight}
+ }
+ function attach(next){
+  target=null;hover.remove()
+  if(layer.parentNode!==next.frame)next.frame.appendChild(layer)
+  view=cached=next
+ }
+ function draw(next){
+  const {frame,list,scale,tex,ratio}=next
+  const {left:originX,top:originY,width,height}=next.extent
+  const {border,stroke,fill,highlight}=palette(frame)
   const w=Math.ceil((width+4)*ratio),h=Math.ceil((height+4)*ratio)
   if(layer.width!==w)layer.width=w
   if(layer.height!==h)layer.height=h
@@ -692,6 +758,7 @@ function installUVOverview(){
   }
   for(const e of list){
    if(next.native.has(e))continue
+   const faces=UVEditor.getSelectedFaces(e)
    for(const key in e.faces){
     const face=e.faces[key]
     if(face.texture===null||tex!=0&&face.getTexture()!=tex)continue
@@ -699,42 +766,61 @@ function installUVOverview(){
     const a=Math.max(Math.abs(x-u)*scale+2,border*2),b=Math.max(Math.abs(y-v)*scale+2,border*2)
     if(!(left>=originX-2&&top>=originY-2&&left+a<=originX+width+4&&top+b<=originY+height+4))continue
     const f={e,key,x:left,y:top,right:left+a,bottom:top+b}
-    if(UVEditor.getSelectedFaces(e).includes(key))selected.push(f)
+    if(faces.includes(key))selected.push(f)
     else paint(f)
    }
   }
   ctx.strokeStyle=highlight
   for(const f of selected)paint(f)
-  if(layer.parentNode!==frame)frame.appendChild(layer)
-  view=next
+  attach(next)
+ }
+ function renderSubset(prev,self,args,native){
+  const original=vm.getDisplayedUVElements
+  vm.getDisplayedUVElements=()=>native
+  try{return prev.apply(self,args)}finally{vm.getDisplayedUVElements=original}
  }
  patch(vm,'_render',function(prev,args){
   const id=++revision,t=active()
   if(!t||vm.mode!=='uv'||vm.display_uv!=='selected_elements'){
-   if(view)clear()
+   if(view||cached)clear(true)
    return prev.apply(this,args)
   }
   const frame=vm.$refs.frame,list=vm.mappable_elements,width=vm.inner_width,height=vm.inner_height
   if(!frame||!list||list.length<128||!width||!height||width*height>4000000||Math.max(width,height)>4096){
    clear();return prev.apply(this,args)
   }
-  const tex=vm.texture,native=new Set(),revisions=[]
-  // A selection change can render once at the old 16x16 resolution
-  // before loadData resolves the selected 256x256 texture.
-  const pending=!tex&&Texture.all.length>0
-  const scale=width/vm.uv_resolution[0]
+  const tex=vm.texture,scale=width/vm.uv_resolution[0],ratio=Math.min(window.devicePixelRatio||1,2)
   if(!Number.isFinite(scale)||scale<=0){clear();return prev.apply(this,args)}
-  let minX=0,minY=0,maxX=width,maxY=height,faceCount=0
-  for(const e of list)if(UVEditor.getSelectedFaces(e).length&&++faceCount>32)break
-  const bulk=faceCount>32
-  let reuse=view&&view.bulk===bulk&&view.frame===frame&&view.tex===tex&&view.width===width&&view.height===height&&
-    view.scale===scale&&view.list.length===list.length&&view.project===Project&&layer.isConnected
+  // BB may run a render before loadData resolves the selected texture.
+  // Avoid rasterizing that transient selection with the wrong scale.
+  const pending=!tex&&Texture.all.length>0
+  const revs=vm.uv_revisions,entries=[],revisions=[]
+  let faceCount=0
+  let reuse=cached&&cached.tex===tex&&cached.width===width&&cached.height===height&&cached.ratio===ratio&&
+    cached.scale===scale&&cached.list.length===list.length&&cached.project===Project
   for(let i=0;i<list.length;i++){
    const e=list[i]
    if(!(e instanceof Cube)||e.box_uv){clear();return prev.apply(this,args)}
-   const rev=vm.uv_revisions[e.uuid]
-   revisions.push(rev)
-   let live=!bulk&&UVEditor.getSelectedFaces(e).length>0
+   const rev=revs[e.uuid],faces=UVEditor.getSelectedFaces(e)
+   if(faces.length)faceCount++
+   // Face selection can change before BB publishes its next UV revision.
+   const entry=faces.length?faces.join(','):''
+   entries.push(entry);revisions.push(rev)
+   if(reuse&&(cached.list[i]!==e||cached.revisions[i]!==rev||cached.entries[i]!==entry))reuse=false
+  }
+  if(reuse){
+   const result=renderSubset(prev,this,args,[...cached.native])
+   if(view!==cached||frame!==view?.frame||!layer.isConnected){
+    const last=cached
+    vm.$nextTick(()=>{if(id===revision&&frame.isConnected&&last.project===Project)attach({...last,frame})})
+   }
+   return result
+  }
+  const bulk=faceCount>32,native=new Set()
+  let minX=0,minY=0,maxX=width,maxY=height
+  for(let i=0;i<list.length;i++){
+   const e=list[i]
+   let live=!bulk&&!!entries[i]
    if(!live&&!pending)for(const k in e.faces){
     const face=e.faces[k]
     if(face.texture===null)continue
@@ -745,18 +831,14 @@ function installUVOverview(){
     minY=Math.min(minY,y0);maxY=Math.max(maxY,y1)
    }
    if(live)native.add(e)
-   if(reuse&&(view.list[i]!==e||view.revisions[i]!==rev||view.native.has(e)!==live))reuse=false
   }
   const extent={left:minX,top:minY,width:maxX-minX,height:maxY-minY}
   if(native.size===list.length||extent.width*extent.height>5000000){clear();return prev.apply(this,args)}
-  const original=vm.getDisplayedUVElements
-  vm.getDisplayedUVElements=()=>[...native]
-  let result
-  try{result=prev.apply(this,args)}finally{vm.getDisplayedUVElements=original}
-  if(!reuse){
-   const next={frame,list:list.slice(),scale,width,height,tex,native,revisions,project:Project,bulk,extent}
-   vm.$nextTick(()=>{if(revision===id&&frame.isConnected&&next.project===Project)draw(next)})
-  }
+  const result=renderSubset(prev,this,args,[...native])
+  const next={frame,list:list.slice(),scale,width,height,tex,native,revisions,entries,ratio,project:Project,bulk,extent}
+  const commit=()=>{if(revision===id&&frame.isConnected&&next.project===Project)draw(next)}
+  if(pending&&typeof TickUpdates!=='undefined'&&TickUpdates.selection)requestAnimationFrame(commit)
+  else vm.$nextTick(commit)
   return result
  })
 }
@@ -1000,8 +1082,16 @@ function boot(){
  dispose.push(()=>{document.removeEventListener('pointerdown',outside,true);document.removeEventListener('keydown',esc,true);window.removeEventListener('resize',position)})
  event(Codecs.project,'compile',save);event(Codecs.project,'parsed',loaded)
  event(Blockbench,'select_project',()=>{const p=Project;queueMicrotask(()=>{if(Project===p&&container){const t=state();if(t&&!t.readonly){t.tree=null;apply(t,true)}else outline?.sync(null);render()}})})
- event(Blockbench,'close_project',e=>{if(e?.project){dropSpread(states.get(e.project));clearMouth(states.get(e.project));states.delete(e.project)}})
- event(Blockbench,'update_selection',()=>{const t=active();if(t&&!modeSwitch){modeSwitch=true;try{prune(t);if(!stillAll(t))t.allSelection=null}finally{modeSwitch=false}}})
+ event(Blockbench,'close_project',e=>{if(e?.project){releaseSelection(states.get(e.project));dropSpread(states.get(e.project));clearMouth(states.get(e.project));states.delete(e.project)}})
+ event(Blockbench,'update_selection',()=>{
+  const t=active()
+  if(!t||modeSwitch)return
+  const index=t.selectionIndex
+  if(index&&index.ts===t.tree&&index.vm._computedWatchers?.batch?.dirty===false&&
+     t.allSelection?.batch===index.vm.batch&&stillAll(t))return
+  modeSwitch=true
+  try{prune(t);if(!stillAll(t))t.allSelection=null}finally{modeSwitch=false}
+ })
  function changed(name,ev){
   if(!Project||modeSwitch)return
   const t=states.get(Project)
@@ -1044,7 +1134,7 @@ function unload(){
  for(const t of states.values())clearMouth(t)
  materialDialog?.remove();materialDialog=null
  for(const fn of dispose.splice(0).reverse())try{fn()}catch{}
- for(const t of states.values())restore(t,false)
+ for(const t of states.values()){releaseSelection(t);restore(t,false)}
  states.clear();ui?.destroy();container?.remove();container=null;panel?.remove();css?.delete()
 }
-Plugin.register('morph_variants',{title:'Morph 差分过滤器',author:'Morph',description:'同骨架换装、共用部件与绘制镜像隔离',icon:'layers',version:'0.3.9',variant:'both',min_version:'5.0.0',onload:boot,onunload:unload})
+Plugin.register('morph_variants',{title:'Morph 差分过滤器',author:'Morph',description:'同骨架换装、共用部件与绘制镜像隔离',icon:'layers',version:'0.4.0',variant:'both',min_version:'5.0.0',onload:boot,onunload:unload})

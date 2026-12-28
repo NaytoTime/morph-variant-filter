@@ -243,3 +243,48 @@ test('cached texture coverage respects each stroke, UV changes and clipped anima
  api.startGuard(t,tex);pixels.fill(2);api.endGuard()
  assert.deepEqual([pixels[0],pixels[32],pixels[10]],[7,7,2])
 })
+
+test('selection identity survives reordering but rejects equal-size replacements',()=>{
+ class Group {}
+ const a={},b={},c={},g=new Group()
+ const Outliner={selected:[a,b]}
+ Group.multi_selected=[g]
+ const t={}
+ const api=vm.runInThisContext('(function(Outliner,Group,Plugin,MorphVariants){'+read('src/bb-main.js')+'\nreturn {stillAll,rememberAll}})')(Outliner,Group,{register(){}},()=>V)
+ api.rememberAll(t)
+ Outliner.selected.reverse()
+ assert(api.stillAll(t))
+ Outliner.selected[1]=c
+ assert(!api.stillAll(t))
+ Outliner.selected[1]=a
+ Group.multi_selected[0]=new Group()
+ assert(!api.stillAll(t))
+})
+test('bulk selection respects deep hidden parents and toggles a complete selection',()=>{
+ class Group {}
+ class Cube {}
+ const parent=Object.assign(new Group(),{visibility:false})
+ const child=Object.assign(new Group(),{parent})
+ const a=Object.assign(new Cube(),{parent:child,uuid:'a'}),b=Object.assign(new Cube(),{uuid:'b'})
+ const Outliner={selected:[],root:[parent,b],elements:[a,b]}
+ const project={selected_elements:Outliner.selected}
+ Cube.all=Outliner.elements
+ Group.all=[parent,child];Group.multi_selected=[]
+ const rows=[{e:parent,group:true},{e:child,group:true,parent:{e:parent}},{e:a,parent:{e:child}},{e:b}]
+ const t={tree:{all:rows,groups:rows.slice(0,2),nc:2,ng:2},snap:{covered:new Set()},v:{}}
+ const undo={initSelection(){},finishSelection(){}}
+ const uv={getSelectedFaces:()=>[]}
+ const clear=()=>{Outliner.selected.length=0;Group.multi_selected.length=0}
+ const select=vm.runInThisContext('(function(Outliner,Group,Cube,Project,Plugin,MorphVariants,Undo,UVEditor,TickUpdates,unselectAllElements){'+read('src/bb-main.js')+'\nreturn selectVariantCubes})')(Outliner,Group,Cube,project,{register(){}},()=>V,undo,uv,{},clear)
+ assert(select(t))
+ assert.deepEqual(Outliner.selected,[b])
+ parent.visibility=true;parent.locked=true
+ assert(select(t))
+ assert.deepEqual(Outliner.selected,[b])
+ parent.locked=false
+ assert(select(t))
+ assert.deepEqual(Outliner.selected,[b,a])
+ assert(select(t))
+ assert.deepEqual(Outliner.selected,[])
+ assert.equal(t.allSelection,null)
+})
