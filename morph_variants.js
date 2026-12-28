@@ -1602,6 +1602,67 @@ function stillAll(t){
  return s&&s.size===Outliner.selected.length+Group.multi_selected.length&&
   Outliner.selected.every(e=>s.has(e))&&Group.multi_selected.every(e=>s.has(e))
 }
+// Use the native outliner action only. UV, texture, mesh and animation
+// selections have their own commands, even when they share Ctrl+A.
+function selectVariantCubes(t){
+ const ts=t.tree,selected=Outliner.selected,groups=Group.multi_selected
+ if(!ts||ts.nc!==Outliner.elements.length||ts.nc!==Cube.all.length||ts.ng!==Group.all.length||
+    !ts.nc||selected!==Project.selected_elements||!Array.isArray(groups)||
+    typeof TickUpdates==='undefined'||!Undo.initSelection||!Undo.finishSelection)return false
+ const allowedCubes=new Set(),parents=new Set()
+ let unlocked=0
+ for(const r of ts.all){
+  const e=r.e
+  if(r.group)continue
+  if(e.isEffectivelyLocked?.()||e.locked)continue
+  unlocked++
+  if(!allowed(t,e))continue
+  allowedCubes.add(e)
+  // Mark each ancestor just once, including deep, shared hierarchies.
+  for(let p=e.parent;p instanceof Group&&!parents.has(p);p=p.parent)parents.add(p)
+ }
+ // Preserve BB's select-all/unselect-all behavior for complete selections.
+ if(unlocked&&selected.length===unlocked&&allowedCubes.size===unlocked&&!t.v.hiddenCompanions){
+  Undo.initSelection()
+  unselectAllElements()
+  t.allSelection=null
+  Undo.finishSelection('Unselect all elements')
+  return true
+ }
+ const next=selected.filter(e=>allowedCubes.has(e)),kept=new Set(next)
+ for(const e of allowedCubes)if(!kept.has(e))next.push(e)
+ const roots=Outliner.root.filter(g=>parents.has(g))
+ const same=selected.length===next.length&&kept.size===next.length&&
+  groups.length===roots.length&&roots.every((g,i)=>groups[i]===g)
+ if(same){rememberAll(t);return true}
+ Undo.initSelection()
+ const uv=UVEditor.selected_element_faces
+ const faces=next.length&&kept.size?UVEditor.getSelectedFaces(next[0]).slice():[]
+ for(const e of selected)if(!allowedCubes.has(e)){
+  e.selected=false
+  if(uv)delete uv[e.uuid]
+ }
+ for(const e of next)if(!kept.has(e)){
+  e.selected=true
+  if(faces.length&&!UVEditor.getSelectedFaces(e).length){
+   const filtered=faces.filter(key=>e.faces[key])
+   if(filtered.length)UVEditor.getSelectedFaces(e,true).push(...filtered)
+  }
+ }
+ for(const g of Group.all){
+  const inGroup=parents.has(g),direct=inGroup&&!(g.parent instanceof Group)
+  if(!!g.selected!==inGroup)g.selected=inGroup
+  if(!!g.directly_selected!==direct)g.directly_selected=direct
+ }
+ // Both arrays are reactive. A single splice keeps their identities and
+ // avoids one notification and a linear membership check per selected cube.
+ selected.splice(0,selected.length,...next)
+ groups.splice(0,groups.length,...roots)
+ rememberAll(t)
+ TickUpdates.selection=true
+ Undo.finishSelection('Select all elements')
+ return true
+}
 function visibilityBatch(t){
  const bulk=t.v.hiddenCompanions
  const restore=bulk&&new Set([...bulk.trigger,...bulk.ids])
@@ -1933,7 +1994,80 @@ function patch(obj,key,fn){
  dispose.push(()=>{if(obj[key]===wrapped)obj[key]=prev})
 }
 const active=()=>{const t=Project&&states.get(Project);return t?.v.options.length&&!t.readonly?t:null}
+// Large per-face UV selections can mount thousands of interactive nodes.
+// Outside the UV viewport, batch the unselected outlines into a single layer.
+// Only the render pass sees the reduced list. UV commands always get all cubes.
+function installUVOverview(){
+ const vm=typeof UVEditor!=='undefined'&&UVEditor.vue,viewport=vm?.$refs?.viewport
+ if(!viewport||!vm._render||!vm.getDisplayedUVElements||!vm.$nextTick||!vm.uv_revisions)return
+ const layer=document.createElement('canvas'),ctx=layer.getContext('2d')
+ if(!ctx)return
+ layer.className='mv-uv-overview'
+ layer.style.cssText='position:absolute;pointer-events:none;z-index:2'
+ let editing=null,revision=0
+ function enter(){
+  if(!layer.isConnected)return
+  editing=active()?.allSelection
+  vm.$forceUpdate()
+ }
+ viewport.addEventListener('pointerenter',enter)
+ dispose.push(()=>{
+  viewport.removeEventListener('pointerenter',enter)
+  revision++;layer.remove();vm.$forceUpdate()
+ })
+ function draw(frame,list,scale,width,height,tex){
+  const sample=frame.querySelector('.cube_uv_face')
+  if(!sample)return false
+  const style=getComputedStyle(sample),ratio=Math.min(window.devicePixelRatio||1,2)
+  const w=Math.ceil((width+4)*ratio),h=Math.ceil((height+4)*ratio)
+  if(layer.width!==w)layer.width=w
+  if(layer.height!==h)layer.height=h
+  layer.style.left=layer.style.top='-2px'
+  layer.style.width=(width+4)+'px';layer.style.height=(height+4)+'px'
+  ctx.setTransform(ratio,0,0,ratio,ratio*2,ratio*2)
+  ctx.clearRect(-2,-2,width+4,height+4)
+  ctx.fillStyle=style.backgroundColor;ctx.strokeStyle=style.borderColor
+  const border=parseFloat(style.borderLeftWidth)||1
+  ctx.lineWidth=border
+  for(let i=1;i<list.length;i++)for(const key in list[i].faces){
+   const face=list[i].faces[key]
+   if(face.texture===null||tex!=0&&face.getTexture()!=tex)continue
+   const [x,y,u,v]=face.uv
+   const left=Math.min(x,u)*scale-1,top=Math.min(y,v)*scale-1
+   const a=Math.max(Math.abs(x-u)*scale+2,border*2),b=Math.max(Math.abs(y-v)*scale+2,border*2)
+   ctx.fillRect(left,top,a,b)
+   ctx.strokeRect(left+border/2,top+border/2,a-border,b-border)
+  }
+  if(layer.parentNode!==frame)frame.appendChild(layer)
+  return true
+ }
+ patch(vm,'_render',function(prev,args){
+  const id=++revision,t=active(),frame=vm.$refs.frame,list=vm.mappable_elements
+  const width=vm.inner_width,height=vm.inner_height
+  if(!t?.allSelection||editing===t.allSelection||vm.mode!=='uv'||vm.display_uv!=='selected_elements'||
+     !frame||!list||list.length<256||!width||!height||width*height>4000000||viewport.matches(':hover')||
+     !list.every(e=>e instanceof Cube&&!e.box_uv&&!UVEditor.getSelectedFaces(e).length)){
+   layer.remove()
+   return prev.apply(this,args)
+  }
+  const scale=width/vm.uv_resolution[0],tex=vm.texture
+  for(const e of list)void vm.uv_revisions[e.uuid]
+  const original=vm.getDisplayedUVElements
+  vm.getDisplayedUVElements=()=>[list[0]]
+  let result
+  try{result=prev.apply(this,args)}finally{vm.getDisplayedUVElements=original}
+  vm.$nextTick(()=>{
+   if(revision!==id||!frame.isConnected)return
+   if(!draw(frame,list,scale,width,height,tex)){
+    editing=t.allSelection
+    vm.$forceUpdate()
+   }
+  })
+  return result
+ })
+}
 function protect(){
+ installUVOverview()
  // Undo belongs to a project and is absent on the welcome screen.
  if(typeof BarItems!=='undefined'&&BarItems.undo)patch(BarItems.undo,'onClick',function(prev,args){
   if(cancelSpreadUndo())return
@@ -1972,7 +2106,18 @@ function protect(){
   if(t&&hit?.intersects&&src instanceof Cube&&!src.faces[hit.face]?.getTexture()&&requestTexture(t,src,null))return
   return prev.apply(this,args)
  })
- if(typeof BarItems!=='undefined'&&BarItems.select_all)patch(BarItems.select_all,'click',function(prev,args){
+ const outlinerAction=typeof SharedActions!=='undefined'&&SharedActions.actions?.select_all?.find(x=>x.subject==='outliner')
+ if(outlinerAction)patch(outlinerAction,'run',function(prev,args){
+  const t=active()
+  if(!t||modeSwitch||!(Modes.edit||Modes.paint))return prev.apply(this,args)
+  if(selectVariantCubes(t))return
+  const result=prev.apply(this,args)
+  if(prune(t,true))updateSelection()
+  t.allSelection=null
+  if(Cube.all.every(e=>e.selected||!allowed(t,e)))rememberAll(t)
+  return result
+ })
+ else if(typeof BarItems!=='undefined'&&BarItems.select_all)patch(BarItems.select_all,'click',function(prev,args){
   const result=prev.apply(this,args),t=active()
   if(t&&!modeSwitch){
    if(prune(t,true))updateSelection()
@@ -2148,6 +2293,6 @@ function unload(){
  for(const t of states.values())restore(t,false)
  states.clear();ui?.destroy();container?.remove();container=null;panel?.remove();css?.delete()
 }
-Plugin.register('morph_variants',{title:'Morph 差分过滤器',author:'Morph',description:'同骨架换装、共用部件与绘制镜像隔离',icon:'layers',version:'0.3.7',variant:'both',min_version:'5.0.0',onload:boot,onunload:unload})
+Plugin.register('morph_variants',{title:'Morph 差分过滤器',author:'Morph',description:'同骨架换装、共用部件与绘制镜像隔离',icon:'layers',version:'0.3.8',variant:'both',min_version:'5.0.0',onload:boot,onunload:unload})
 
 })()

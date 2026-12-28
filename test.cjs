@@ -169,3 +169,38 @@ test('select-all visibility restores just the previous batch with an empty selec
  assert.deepEqual(visible(),['plain','a','shared','locked'])
  assert.deepEqual(t.v.off,['manual'])
 })
+
+test('bulk select preserves visible cube order, inherited face selection and group locks',()=>{
+ class Group {}
+ class Cube {}
+ const parent=Object.assign(new Group(),{parent:'root',visibility:true})
+ const child=Object.assign(new Group(),{parent,visibility:true})
+ const locked=Object.assign(new Group(),{parent,visibility:true,locked:true})
+ const cube=(name,p=child)=>Object.assign(new Cube(),{uuid:name,parent:p,visibility:true,faces:{north:{}}})
+ const first=cube('first'),second=cube('second'),hidden=cube('hidden'),guarded=cube('guarded',locked),closed=cube('closed')
+ hidden.visibility=false;closed.locked=true;second.selected=true
+ Cube.all=[first,hidden,guarded,closed,second]
+ Group.all=[parent,child,locked];Group.multi_selected=[]
+ const selected=[second],Project={selected_elements:selected}
+ const Outliner={selected,elements:Cube.all,root:[parent]}
+ const t={tree:{all:Cube.all.map(e=>({e})),nc:5,ng:3},snap:{covered:new Set(['closed'])},write:new Set(),v:{}}
+ const UVEditor={selected_element_faces:{second:['north']},getSelectedFaces(e,create){
+  if(create)this.selected_element_faces[e.uuid]??=[]
+  return this.selected_element_faces[e.uuid]||[]
+ }}
+ const Undo={initSelection(){},finishSelection(){}}
+ const select=vm.runInThisContext('(function(Outliner,Group,Cube,Undo,TickUpdates,UVEditor,Project,Plugin,MorphVariants){'+read('src/bb-main.js')+'\nreturn selectVariantCubes})')(Outliner,Group,Cube,Undo,{},UVEditor,Project,{register(){}},()=>V)
+ assert(select(t))
+ assert.deepEqual(selected,[second,first])
+ assert.deepEqual(UVEditor.selected_element_faces.first,['north'])
+ assert.deepEqual(Group.multi_selected,[parent])
+ assert.equal(child.selected,true)
+ assert(!locked.selected)
+ assert(select(t))
+ assert.deepEqual(selected,[second,first])
+ hidden.visibility=true
+ assert(select(t))
+ assert.deepEqual(selected,[second,first,hidden])
+ Outliner.elements=[...Cube.all,{}]
+ assert.equal(select(t),false)
+})
