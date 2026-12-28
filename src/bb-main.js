@@ -4,7 +4,7 @@ const note=msg=>{if(msg)Blockbench.showQuickMessage('差分 · '+msg,2800)}
 function event(bus,name,cb){bus.on(name,cb);dispose.push(()=>bus.removeListener(name,cb))}
 function state(){
  if(!Project)return
- if(!states.has(Project))states.set(Project,{v:V.fresh(),temp:new Map(),last:new Map(),edits:new WeakMap(),unlock:'',readonly:false})
+ if(!states.has(Project))states.set(Project,{v:V.fresh(),temp:new Map(),last:new Map(),edits:new WeakMap(),visibilityEdits:new WeakMap(),isolate:null,unlock:'',readonly:false})
  return states.get(Project)
 }
 function tree(t,force=false){
@@ -39,8 +39,11 @@ function selection(){
 function discover(t,force=false){
  const ts=tree(t,force)
  if(t.indexed!==ts){
+  const initial=!t.v.options.length&&(t.firstView||!t.snap)&&!Project.only_hidden_elements
   if(!t.v.options.length&&['Ofi_UpBody','Sau_UpBody','Def_UpBody','Nof_Tail','GlassCycle','CustomMouth'].every(n=>ts.groups.some(g=>g.name===n)))t.v=V.mio(ts.all)
   V.scan(t.v,ts.groups)
+  if(initial&&t.v.options.length)V.initialVisibility(t.v,ts.all)
+  t.firstView=false
   ts.wrapped=ts.groups.filter(r=>r.wrap)
   ts.sets=new Map()
   for(const r of ts.wrapped){
@@ -109,9 +112,69 @@ function indexScope(t,ts,sol){
  t.groups=new Set([...buckets.keys()].filter(k=>ts.byId.get(k)?.group))
  t.orphans=[...buckets.keys()].filter(k=>!ts.byId.has(k)).length
  t.legacy=[...buckets.keys()].filter(k=>ts.byId.get(k)?.group===false).length
- return t.scope={ts,buckets,mask:byId,covered:coverage,off}
+ const parents=new Set()
+ for(const id of buckets.keys())for(const k of ts.byId.get(id)?.chain||[])if(!coverage.has(k))parents.add(k)
+ return t.scope={ts,buckets,mask:byId,covered:coverage,parents,off}
 }
-function apply(t,rebuild=false){
+// BB records isolate_selection separately from normal eye edits. Its native
+// list skips locked items (including our read-only expressions) and variants
+// that were already off. Keep those out of the viewport until I is released.
+function isolation(t,native){
+ if(!native)return null
+ const hidden=new Set(native)
+ for(const [id,m] of t.snap.mask){
+  const r=t.tree.byId.get(id)
+  if(t.v.base[id]?.[1]||r.chain.some(k=>t.v.base[k]?.[1]||!t.snap.covered.has(k)&&t.tree.byId.get(k)?.e.locked))continue
+  if(!t.snap.visible(id)||r.e.locked||(!r.group&&!m.editable))hidden.add(id)
+ }
+ return hidden
+}
+function nativeVisibility(t,a,entry,undo){
+ const sc=t.scope
+ if(!sc?.ready||!t.v.options.length||!a||a.outliner||t.tree!==sc.ts)return false
+ // Switching outfits does not add an undo step. Replay the original eye
+ // edits even if their branch is currently closed.
+ const history=entry&&t.visibilityEdits.get(entry)
+ const before={off:t.v.off,isolate:t.isolate}
+ if(history){
+  const view=history[undo?'before':'after']
+  t.v.off=view.off;t.isolate=view.isolate
+ }else if(a.isolate_selection){
+  t.isolate=isolation(t,Project.only_hidden_elements)
+ }else{
+  // Eye drags use full undo copies, keyboard toggles use partial copies.
+  // Only store the top of a cascade. This preserves any independent hides
+  // underneath it, and also hides the other outfits when switching later.
+  const changes=new Map()
+  const groups=Array.isArray(a.groups)?a.groups:[]
+  const elements=Array.isArray(a.elements)?a.elements:[]
+  for(const e of [...groups,...elements]){
+   const id=e.uuid,r=t.tree.byId.get(id)
+   if(!r||r.e!==e||r.parent?.e!==(e.parent instanceof Group?e.parent:undefined)||r.group&&r.name!==e.name)return false
+   if((sc.mask.has(id)||sc.parents.has(id))&&e.visibility!==t.snap.current(id))changes.set(id,r)
+  }
+  if(!changes.size)return false
+  const off=new Set(t.v.off)
+  let isolate=t.isolate
+  for(const [id,r] of changes){
+   if(sc.mask.has(id)&&!t.snap.visible(id))continue
+   if(r.parent?.chain.some(k=>changes.has(k)))continue
+   if(r.e.visibility){
+    off.delete(id)
+    if(isolate?.has(id)){
+     if(isolate===t.isolate)isolate=new Set(isolate)
+     isolate.delete(id)
+    }
+   }else off.add(id)
+  }
+  t.isolate=isolate;t.v.off=[...off]
+ }
+ if(entry&&!history)t.visibilityEdits.set(entry,{before,after:{off:t.v.off,isolate:t.isolate}})
+ sc.off=new Set(t.v.off)
+ apply(t,false,true)
+ return true
+}
+function apply(t,rebuild=false,refresh=false){
  if(modeSwitch||!t||t.readonly)return
  modeSwitch=true
  try{
@@ -146,11 +209,16 @@ function apply(t,rebuild=false){
   placeSpread(t,ts,sc,sol)
   const shownIn=(id,normal=false)=>{
    const m=mask.get(id)
-   if(m&&sol.mouths.has(m.id))return !off.has(id)&&(t.v.base[id]?.[0]??ts.byId.get(id)?.e.visibility!==false)
-   return !!(normal?normalKeep.has(id)||m?.normal:keep.has(id)||m?.active)&&!off.has(id)
+   if(m&&sol.mouths.has(m.id))return (t.v.base[id]?.[0]??ts.byId.get(id)?.e.visibility!==false)
+   return !!(normal?normalKeep.has(id)||m?.normal:keep.has(id)||m?.active)
   }
   const visible=id=>shownIn(id)
-  t.snap={sol,mask,covered,visible,normal:id=>shownIn(id,true)}
+  // Keep the outliner and editing locks tied to the branch. Hiding an
+  // item by hand must leave its eye and its prefix accessible.
+  const hidden=id=>off.size&&(off.has(id)||ts.byId.get(id)?.chain.some(k=>off.has(k)))
+  const normal=id=>shownIn(id,true)&&!hidden(id)
+  const current=id=>(!covered.has(id)||visible(id))&&!hidden(id)&&!t.isolate?.has(id)
+  t.snap={sol,mask,covered,visible,normal,current}
   const unlocked=new Set([t.unlock])
   if(t.unlock){
    const name=ts.byId.get(t.unlock)?.name||''
@@ -184,7 +252,7 @@ function apply(t,rebuild=false){
   }
   for(const m of buckets.values()){
    const editable=t.unlock?unlocked.has(m.id):!m.shared
-   if(!sc.ready||editable!==m.editable||m.active!==m.was)dirty.add(m)
+   if(refresh||!sc.ready||editable!==m.editable||m.active!==m.was)dirty.add(m)
    m.editable=editable;m.was=m.active
   }
   if(sc.ready){
@@ -194,8 +262,8 @@ function apply(t,rebuild=false){
    const {id,e,group}=r
    const base=t.v.base[id]??t.last.get(e)??[e.visibility!==false,!!e.locked]
    if(!sc.ready){t.v.base[id]=base;t.last.set(e,base)}
-   const shown=!!visible(id),locked=!!(base[1]||!shown||sol.mouths.has(m.id)&&!m.active||(!group&&!m.editable))
-   sync(e,shown,locked,!sc.ready&&e.mesh&&e.mesh.visible!==shown)
+   const shown=current(id),locked=!!(base[1]||!visible(id)||sol.mouths.has(m.id)&&!m.active||(!group&&!m.editable))
+   sync(e,shown,locked,(!sc.ready||refresh)&&e.mesh&&e.mesh.visible!==shown)
    if(!group){if(!locked)t.write.add(id);else t.write.delete(id)}
   }
   sc.keep=keep;sc.ready=true
@@ -205,20 +273,20 @@ function apply(t,rebuild=false){
   else if(changed.length)Canvas.updateVisibility()
  }finally{modeSwitch=false}
 }
-function prune(t){
+function prune(t,visibleOnly=false){
  let changed=false
- for(const e of [...Cube.selected])if(!allowed(t,e)){e.unselect();changed=true}
+ for(const e of [...Cube.selected])if(!allowed(t,e,!visibleOnly)){e.unselect();changed=true}
  for(const g of [...(Group.multi_selected||[])]){
   const r=t.tree?.byId.get(g.uuid)
-  if((r?.wrap&&!outline?.expanded())||g.locked||!g.visibility||r&&t.snap?.covered.has(r.id)&&!t.snap.visible(r.id)){
+  if((r?.wrap&&!outline?.expanded())||g.locked||visibleOnly&&!g.visibility||r&&t.snap?.covered.has(r.id)&&!t.snap.visible(r.id)){
    if(typeof g.unselect==='function')g.unselect();changed=true
   }
  }
  return changed
 }
-function allowed(t,e){
- if(!e||e.locked||e.visibility===false)return false
- for(let g=e.parent;g instanceof Group;g=g.parent)if(g.locked||g.visibility===false)return false
+function allowed(t,e,includeHidden=false){
+ if(!e||e.locked||!includeHidden&&e.visibility===false)return false
+ for(let g=e.parent;g instanceof Group;g=g.parent)if(g.locked||!includeHidden&&g.visibility===false)return false
  return t.snap?.covered.has(e.uuid)?t.write.has(e.uuid):!t.unlock
 }
 function change(v,msg,nav=false,create=null,existing=[]){
@@ -253,6 +321,7 @@ function change(v,msg,nav=false,create=null,existing=[]){
 function render(){
  if(!container)return
  const t=state()
+ if(uiState!==t){container.hidden=true;panel.setAttribute('aria-expanded','false')}
  panel.hidden=!Project
  const current=t?.v.options.find(o=>o.slot&&o.on&&V.page(o)==='outfit')||t?.v.options.find(o=>o.on)
  const paused=!!t?.temp.size
@@ -285,18 +354,19 @@ function save({model}){
  model.morph_variants=V.copy(t.v)
  function clean(g){
   const b=t.v.base[g.uuid]
-  if(!b)return
-  g.locked=b[1];if(!b[1])delete g.locked
-  if((t.temp.size||t.spread)&&t.snap.covered.has(g.uuid)&&t.snap.normal(g.uuid)!==t.snap.visible(g.uuid)){
-   if(t.snap.normal(g.uuid)&&!t.tree.byId.get(g.uuid)?.group)delete g.visibility
-   else g.visibility=t.snap.normal(g.uuid)
-  }
+  if(b){g.locked=b[1];if(!b[1])delete g.locked}
+  if(!t.temp.size&&!t.spread&&!t.isolate)return
+  const covered=t.snap.covered.has(g.uuid)
+  if(!covered&&!t.isolate?.has(g.uuid))return
+  const show=!covered||t.snap.normal(g.uuid)
+  if(show&&!t.tree.byId.get(g.uuid)?.group)delete g.visibility
+  else g.visibility=show
  }
  for(const e of [...model.elements||[],...model.groups||[]])clean(e)
 }
 function loaded({model}){
  if(!Project)return
- const t=state();dropSpread(t);t.spread=false;t.tree=null;t.temp.clear()
+ const t=state();dropSpread(t);t.spread=false;t.tree=null;t.temp.clear();t.isolate=null;t.firstView=true
  try{t.v=model.morph_variants?V.assertDoc(V.copy(model.morph_variants)):V.fresh();t.readonly=false;apply(t,true)}
  catch(err){t.raw=model.morph_variants;t.readonly=true;outline?.sync(null);note(err.message)}
  render()
@@ -350,7 +420,7 @@ function protect(){
  })
  if(typeof BarItems!=='undefined'&&BarItems.select_all)patch(BarItems.select_all,'click',function(prev,args){
   const result=prev.apply(this,args),t=active()
-  if(t&&!modeSwitch&&prune(t))updateSelection()
+  if(t&&!modeSwitch&&prune(t,true))updateSelection()
   return result
  })
  patch(Painter,'getMirrorElement',function(prev,args){
@@ -482,12 +552,14 @@ function boot(){
    apply(t,true);render();return
   }
   const a=ev?.aspects||ev?.entry?.post?.aspects
+  const entry=ev?.entry||Undo.history[Undo.index-1]
+  if(!paintActive&&t.tree&&nativeVisibility(t,a,entry,name==='undo'))return
   const structure=!t.tree||a?.outliner||a?.groups?.length||a?.group||!a||t.tree.ng!==Group.all.length||t.tree.nc!==Cube.all.length
   if(structure||a?.elements?.some?.(e=>t.tree.byId.get(e.uuid)?.parent?.e!==(e.parent instanceof Group?e.parent:undefined))){
    t.tree=null
    if(!paintActive){apply(t,true);render()}
   }else if(t.v.options.length&&a?.elements?.length&&!paintActive){
-   if(a.elements.some(e=>t.snap.covered.has(e.uuid)&&(e.visibility!==!!t.snap.visible(e.uuid)||e.locked===t.write.has(e.uuid))))apply(t,true)
+   if(a.elements.some(e=>t.snap.covered.has(e.uuid)&&(e.visibility!==t.snap.current(e.uuid)||e.locked===t.write.has(e.uuid))))apply(t,true)
   }
 
  }
@@ -498,7 +570,7 @@ function unload(){
  const suspended=Project&&(states.get(Project)?.temp.size||states.get(Project)?.spread)
  for(const t of states.values())if((t.temp.size||t.spread)&&t.snap){
   dropSpread(t);t.spread=false
-  for(const e of t.last.keys())if(t.snap.covered.has(e.uuid))e.visibility=t.snap.normal(e.uuid)
+  for(const e of t.last.keys())if(t.snap.covered.has(e.uuid))e.visibility=t.snap.normal(e.uuid)&&!t.isolate?.has(e.uuid)
   t.temp.clear()
  }
  if(suspended)apply(states.get(Project),true)
@@ -508,4 +580,4 @@ function unload(){
  for(const t of states.values())restore(t,false)
  states.clear();ui?.destroy();container?.remove();container=null;panel?.remove();css?.delete()
 }
-Plugin.register('morph_variants',{title:'Morph 差分过滤器',author:'Morph',description:'同骨架换装、共用部件与绘制镜像隔离',icon:'layers',version:'0.3.4',variant:'both',min_version:'5.0.0',onload:boot,onunload:unload})
+Plugin.register('morph_variants',{title:'Morph 差分过滤器',author:'Morph',description:'同骨架换装、共用部件与绘制镜像隔离',icon:'layers',version:'0.3.5',variant:'both',min_version:'5.0.0',onload:boot,onunload:unload})

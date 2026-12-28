@@ -412,11 +412,39 @@ function MorphVariants(){
   }
   return map
  }
+ // Group flags can stay on when every cube under them has been hidden.
+ // Infer the first selection from the geometry only when there are no
+ // saved choices. Do not treat a whole closed outfit as manual cube hides.
+ function initialVisibility(v,rows){
+  const sol=solve(v),live=new Set(),closed=new Set(),hidden=[]
+  for(const r of rows)if(r.group&&r.e?.visibility===false)closed.add(r.id)
+  for(const r of rows){
+   const m=sol.match(r.chain)
+   if(!m)continue
+   if(r.e?.visibility===false){
+    if(!r.chain.some(id=>id!==r.id&&closed.has(id)))hidden.push([r.id,m])
+   }else if(!r.group&&!r.chain.some(id=>closed.has(id))){
+    for(const o of m.uses)live.add(o.id)
+   }
+  }
+  const occupied=new Set()
+  for(const o of v.options){
+   // Mouth and face effects are offsets. The file gives no indication
+   // which of the overlapping meshes was meant to move forward.
+   o.on=!mouth(o)&&live.has(o.id)&&!occupied.has(rowKey(o))
+   if(o.on)occupied.add(rowKey(o))
+  }
+  enforce(v)
+  const on=solve(v).on
+  v.off=ids([...v.off,...hidden.filter(([,m])=>m.uses.some(o=>on.has(o.id))).map(([id])=>id)])
+  return v
+ }
  function fromModel(m){
   const rows=catalog(m)
   let v=m.morph_variants?copy(m.morph_variants):fresh()
   if(!v.options?.length&&['Ofi_UpBody','Sau_UpBody','Def_UpBody','Nof_Tail','GlassCycle','CustomMouth'].every(n=>rows.some(r=>r.group&&r.name===n)))v=mio(rows)
-  return scan(assertDoc(v),rows)
+  scan(assertDoc(v),rows)
+  return m.morph_variants?v:initialVisibility(v,rows)
  }
- return {spreadOffsets,mouth,overlay,move,connect,lanes,rowKey,conflicts,enforce,prefix,clean,slotFor,option,drop,rekey,scan,fromModel,fresh,copy,ids,solve,fix,choose,catalog,mio,snapshot,assertDoc,page}
+ return {initialVisibility,spreadOffsets,mouth,overlay,move,connect,lanes,rowKey,conflicts,enforce,prefix,clean,slotFor,option,drop,rekey,scan,fromModel,fresh,copy,ids,solve,fix,choose,catalog,mio,snapshot,assertDoc,page}
 }

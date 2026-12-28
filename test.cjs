@@ -43,3 +43,50 @@ test('empty restores the mouth without changing stored coordinates',()=>{
  V.choose(v,o)
  assert.equal(V.solve(v).mouths.get('lip'),0)
 })
+test('first load respects hidden cubes even when the container is visible',()=>{
+ const model={
+  groups:[{uuid:'glasses',name:'GlassCycle'},{uuid:'part',name:'Part'},{uuid:'a',name:'A_Part'},{uuid:'b',name:'B_Part'}],
+  elements:['lens','one','two','other'].map(uuid=>({uuid,visibility:uuid==='one'})),
+  outliner:[{uuid:'glasses',children:['lens']},{uuid:'part',children:[{uuid:'a',children:['one','two']},{uuid:'b',children:['other']}]}]
+ }
+ const v=V.fromModel(model),s=V.solve(v)
+ assert.deepEqual(v.options.filter(o=>s.on.has(o.id)).map(o=>o.name),['A'])
+ assert.deepEqual(v.off,['two'])
+ const glasses=v.options.find(o=>o.slot==='眼镜')
+ V.choose(v,glasses,true)
+ assert.equal(V.solve(v).on.has(glasses.id),true)
+ assert.equal(V.solve(V.fromModel({...model,morph_variants:v})).on.has(glasses.id),true)
+ model.elements[1].visibility=false
+ const closed=V.fromModel(model)
+ assert.equal(V.solve(closed).on.size,0)
+ V.choose(closed,closed.options.find(x=>x.name==='B'),true)
+ assert.equal(V.snapshot(closed,V.catalog(model)).visible('other'),true)
+})
+test('native eye edits and isolate undo remain independent of prefix selection',()=>{
+ const code=read('src/bb-main.js')
+ const Project={},Group=class {}
+ const nativeVisibility=vm.runInThisContext('(function(Project,Group,Plugin,MorphVariants){'+code+'\napply=()=>{};return nativeVisibility})')(Project,Group,{register(){}},()=>V)
+ const part={id:'part',group:true,chain:['part'],name:'Part',e:Object.assign(new Group(),{name:'Part',uuid:'part',visibility:true})}
+ const cube={id:'cube',chain:['part'],parent:part,e:{uuid:'cube',parent:part.e,visibility:true}}
+ const fx={id:'fx',chain:[],e:{uuid:'fx',visibility:true,locked:true}}
+ const tree={byId:new Map([part,cube,fx].map(r=>[r.id,r]))}
+ const mask=new Map([['cube',{editable:true}],['fx',{editable:false}]])
+ const t={tree,scope:{ts:tree,ready:true,mask,parents:new Set(['part'])},v:{off:[],base:{},options:[{}]},visibilityEdits:new WeakMap(),isolate:null,
+  snap:{mask,covered:new Set(mask.keys()),current:id=>!t.v.off.includes(id)&&!t.isolate?.has(id),visible:()=>true}}
+ const eye={},iso={},edit={elements:[cube.e],groups:[part.e]},solo={isolate_selection:true}
+ part.e.visibility=cube.e.visibility=false
+ assert(nativeVisibility(t,edit,eye,false))
+ assert.deepEqual(t.v.off,['part'])
+ Project.only_hidden_elements=['plain']
+ nativeVisibility(t,solo,iso,false)
+ assert(t.isolate.has('fx')&&t.isolate.has('plain'))
+ assert.deepEqual(t.v.off,['part'])
+ delete Project.only_hidden_elements
+ nativeVisibility(t,solo,iso,true)
+ assert.equal(t.isolate,null)
+ assert.deepEqual(t.v.off,['part'])
+ nativeVisibility(t,edit,eye,true)
+ assert.deepEqual(t.v.off,[])
+ nativeVisibility(t,edit,eye,false)
+ assert.deepEqual(t.v.off,['part'])
+})
